@@ -78,7 +78,12 @@ export const settings = query({
   args: {},
   handler: async (ctx) => {
     const row = await ctx.db.query("settings").first();
-    return { mode: row?.mode ?? "ai", realConfirmed: row?.realConfirmed ?? false };
+    return {
+      mode: row?.mode ?? "ai",
+      realConfirmed: row?.realConfirmed ?? false,
+      realStopped: row?.realStopped ?? false,
+      login: row?.login ?? "unknown",
+    };
   },
 });
 
@@ -96,8 +101,10 @@ export const setMode = mutation({
     const realConfirmed = mode === "real" ? stayingReal || confirmReal === true : false;
     if (mode === "real" && !realConfirmed) return { ok: false as const };
     const changed = (row?.mode ?? "ai") !== mode;
-    if (row) await ctx.db.patch(row._id, { mode, realConfirmed });
-    else await ctx.db.insert("settings", { mode, realConfirmed });
+    // A fresh "yes" to the real mode also lifts an earlier "Stopp".
+    const fresh = mode === "real" && confirmReal === true ? { realStopped: false } : {};
+    if (row) await ctx.db.patch(row._id, { mode, realConfirmed, ...fresh });
+    else await ctx.db.insert("settings", { mode, realConfirmed, ...fresh });
     if (changed) {
       // Another mode is another game: start from scratch, then say what this mode does.
       await clearAll(ctx);
@@ -110,7 +117,7 @@ export const setMode = mutation({
 const WELCOME: Record<"ai" | "game" | "real", string> = {
   ai: "Modus KI-Verkäufer: Sag mir, was du suchst. Ich suche auf willhaben, prüfe die Inserate – und KI-Verkäufer spielen die echten Verkäufer, mit denen ich verhandle.",
   game: "Modus Live-Spiel: Sag mir, was du suchst. Dann können alle im Raum per QR-Code zu Verkäufern werden und gegen mich verhandeln – wer den höchsten Deal herausholt, gewinnt.",
-  real: "Echt-Modus – only use this feature if you really want to buy something!!! Ich schreibe echten Verkäufern, aber jede Nachricht geht erst nach deinem Klick auf „Senden“ raus.",
+  real: "Echt-Modus – only use this feature if you really want to buy something!!! Ich schreibe echten Verkäufern direkt über dein willhaben-Konto und verhandle selbst bis zum Deal. „Stopp“ oben hält mich sofort an.",
 };
 
 /** Is this the presenter's key? (Decides only what the page shows; the server checks every call itself.) */
@@ -139,5 +146,26 @@ export const discardDraft = mutation({
     const n = await ctx.db.get(negotiationId);
     if (!n || n.kind !== "real" || n.status !== "draft") return;
     await ctx.db.patch(negotiationId, { status: "discarded", pendingText: null, walkReason: "Von dir verworfen – der Agent schreibt hier nicht weiter." });
+  },
+});
+
+/** "Stopp" in real mode: no further message goes out (and "Weiter" lifts it again). */
+export const stopReal = mutation({
+  args: { stopped: v.boolean(), key: v.string() },
+  handler: async (ctx, { stopped, key }) => {
+    requirePresenter(key);
+    const row = await ctx.db.query("settings").first();
+    if (row) await ctx.db.patch(row._id, { realStopped: stopped });
+  },
+});
+
+/** Opens a Chrome window on the agent's PC at the willhaben login – you log in there yourself. */
+export const requestLogin = mutation({
+  args: { key: v.string() },
+  handler: async (ctx, { key }) => {
+    requirePresenter(key);
+    const row = await ctx.db.query("settings").first();
+    if (row) await ctx.db.patch(row._id, { login: "requested" });
+    else await ctx.db.insert("settings", { mode: "ai", realConfirmed: false, login: "requested" });
   },
 });

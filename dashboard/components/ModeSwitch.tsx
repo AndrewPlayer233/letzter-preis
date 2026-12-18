@@ -85,9 +85,9 @@ export function ModeSwitch() {
             <p className="text-3xl">⚠️</p>
             <h2 className="mt-2 text-xl font-extrabold text-rose-700">{REAL_WARNING}</h2>
             <p className="mt-3 text-sm leading-relaxed text-ink/80">
-              Im Echt-Modus schreibt der Agent <b>echten Menschen</b> auf willhaben. Jede Nachricht geht erst raus, wenn du
-              sie im Dashboard mit „Senden“ freigibst. Nutze ihn nur, wenn du das Produkt wirklich kaufen willst – nicht zum
-              Ausprobieren. Das Einschalten leert außerdem das Dashboard für alle.
+              Im Echt-Modus schreibt der Agent <b>echten Menschen</b> auf willhaben – <b>selbstständig</b>, über dein
+              willhaben-Konto, bis zum Deal. Mit „Stopp“ hältst du ihn jederzeit an. Nutze ihn nur, wenn du das Produkt
+              wirklich kaufen willst – nicht zum Ausprobieren. Das Einschalten leert außerdem das Dashboard für alle.
             </p>
             <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="h-4 w-4 accent-rose-600" />
@@ -115,13 +115,44 @@ export function ModeSwitch() {
   );
 }
 
-/** A red strip under the header while the real mode is on. */
+/** A red strip under the header while the real mode is on – with "Stopp" and the willhaben login. */
 export function RealModeBanner() {
   const settings = useQuery(api.dashboard.settings);
+  const stopReal = useMutation(api.dashboard.stopReal);
+  const requestLogin = useMutation(api.dashboard.requestLogin);
+  const { key, isPresenter } = usePresenter();
   if (settings?.mode !== "real") return null;
+  const login = settings.login;
+  const loginText =
+    login === "ok"
+      ? "✓ Bei willhaben angemeldet"
+      : login === "requested"
+        ? "Chrome-Fenster öffnet sich …"
+        : login === "open"
+          ? "Melde dich im Chrome-Fenster auf dem PC an"
+          : login === "failed"
+            ? "Anmeldung nicht erkannt"
+            : "Nicht bei willhaben angemeldet";
   return (
-    <div className="bg-rose-600 px-6 py-1.5 text-center text-sm font-extrabold tracking-wide text-white">
-      ⚠️ ECHT-MODUS · {REAL_WARNING} · Nichts geht ohne deinen Klick auf „Senden“ raus.
+    <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-rose-600 px-6 py-1.5 text-sm font-extrabold tracking-wide text-white">
+      <span>
+        ⚠️ ECHT-MODUS · {REAL_WARNING} ·{" "}
+        {settings.realStopped ? "Gestoppt – es geht nichts mehr raus." : "Der Agent schreibt echten Verkäufern selbst."}
+      </span>
+      <span className="rounded-full bg-white/15 px-3 py-0.5 font-bold">{loginText}</span>
+      {isPresenter && login !== "ok" && login !== "requested" && login !== "open" && (
+        <button onClick={() => void requestLogin({ key })} className="rounded-full bg-white px-3 py-0.5 font-bold text-rose-700">
+          Bei willhaben anmelden
+        </button>
+      )}
+      {isPresenter && (
+        <button
+          onClick={() => void stopReal({ stopped: !settings.realStopped, key })}
+          className="rounded-full bg-ink px-3 py-0.5 font-bold text-white ring-1 ring-white/40"
+        >
+          {settings.realStopped ? "▶ Weiter" : "■ Stopp"}
+        </button>
+      )}
     </div>
   );
 }

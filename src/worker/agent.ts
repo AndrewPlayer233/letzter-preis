@@ -11,7 +11,7 @@ import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import type { TextModel } from "../model.ts";
 import { negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks } from "./negotiate.ts";
-import { sendApprovedMessage } from "../browser/send.ts";
+import { sendApprovedMessage, visibleLogin } from "../browser/send.ts";
 import { readSellerReply } from "../browser/inbox.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 import { generalQuery, mainQuery } from "../willhaben/query.ts";
@@ -55,8 +55,10 @@ async function mapLimit<T, R>(items: readonly T[], limit: number, job: (item: T)
 const api = anyApi;
 const client = new ConvexClient(convexUrl);
 const visible = process.argv.includes("--sichtbar");
-const browser = await openBrowser({ profileDir: ".browser-profile", visible });
-const { page } = browser;
+const PROFILE = ".browser-profile";
+// Both change only for the willhaben login (the background Chrome is closed meanwhile).
+let browser = await openBrowser({ profileDir: PROFILE, visible });
+let page = browser.page;
 
 let caption = "";
 const sendFrame = (image: string, url: string) => client.mutation(api.agent.frame, { secret, image, url, caption });
@@ -307,17 +309,18 @@ async function openGame(task: Task, read: readonly (Candidate & { skip: string |
   });
   await update(task._id, { phase: "Live-Spiel: wartet auf Verkäufer per QR-Code" });
   await say(
-    `Das Live-Spiel ist offen! Scannt den QR-Code und werdet Verkäufer von einem der ${picks.length} echten Inserate. Ihr kennt euren Mindestpreis – ich nicht. Wer am meisten aus mir herausholt, gewinnt. 😄`,
+    `Das Live-Spiel ist offen! Scannt den QR-Code und werdet Verkäufer von einem der ${picks.length} echten Inserate. Wer den höchsten Anteil vom Inseratspreis aus mir herausholt, gewinnt – jeder hat einen Versuch. 😄`,
     task._id,
   );
 }
 
 // Chrome is used by one real-mode step at a time (sending or reading a chat).
 let chromeQueue: Promise<unknown> = Promise.resolve();
-function withChrome<T>(label: string, job: () => Promise<T>): Promise<T> {
+function withChrome<T>(label: string, job: () => Promise<T>, frames = true): Promise<T> {
   const run = chromeQueue.then(async () => {
     caption = label;
-    const stop = streamFrames(page, sendFrame);
+    // No live picture for login steps: your profile page never reaches the public dashboard.
+    const stop = frames ? streamFrames(page, sendFrame) : () => {};
     try {
       return await job();
     } finally {
@@ -335,24 +338,16 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const REPLY_POLL_MS = 60_000;
 const INBOX_URL = "https://www.willhaben.at/iad/myprofile/chat";
 const REPLY_WAIT_MS = 60 * 60_000; // a real seller may take a while
-const APPROVAL_WAIT_MS = 60 * 60_000;
 
-/** One message to a real seller: draft → your "Senden" → the agent sends it. */
-async function sendWithApproval(id: string, title: string, url: string, text: string, offer: number | null) {
-  await client.mutation(api.agent.proposeMessage, { secret, negotiationId: id, text, offer });
-  const until = Date.now() + APPROVAL_WAIT_MS;
-  for (;;) {
-    const state = (await client.query(api.agent.draftState, { secret, negotiationId: id }).catch(() => "draft")) as string;
-    if (state === "gone") throw new Gone();
-    if (state === "discarded") throw new Discarded();
-    if (state === "approved") break;
-    if (Date.now() > until) throw new Discarded();
-    await pause(2_000);
-  }
+/** One message to a real seller: the agent sends it at once – unless "Stopp" was pressed. */
+async function sendToSeller(id: string, title: string, url: string, text: string, offer: number | null) {
+  const state = (await client.mutation(api.agent.autoSend, { secret, negotiationId: id, text, offer })) as string;
+  if (state === "gone") throw new Gone();
+  if (state !== "send") throw new Discarded(); // stopped in the dashboard
   const conv = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as { url: string | null } | null;
   const target = conv?.url ?? url; // answers go into the chat once there is one
-  console.log(`  Echt: sende freigegebene Nachricht („${title}“)`);
-  const result = await withChrome(`Sendet deine freigegebene Nachricht: ${title}`, () => sendApprovedMessage(page, target, text)).catch(
+  console.log(`  Echt: sende Nachricht („${title}“)`);
+  const result = await withChrome(`Schreibt dem Verkäufer: ${title}`, () => sendApprovedMessage(page, target, text)).catch(
     (err) => ({ ok: false, note: `Fehler beim Senden – nichts bestätigt (${err instanceof Error ? err.message : "unbekannt"}).`, conversationUrl: null }),
   );
   console.log(`  Echt: ${result.ok ? "gesendet" : "nicht gesendet"} – ${result.note}`);
@@ -374,7 +369,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
   const budget = task.budget ?? market;
   await say(
     picks.length
-      ? `Ich schreibe ${picks.length} echten Verkäufern – aber jede einzelne Nachricht erst, wenn du in ihrer Kachel auf „Senden“ klickst. Danach lese ich ihre Antworten im willhaben-Chat und schlage dir die nächste Nachricht vor, bis zum Deal.`
+      ? `Ich schreibe jetzt ${picks.length} echten Verkäufern über dein willhaben-Konto, lese ihre Antworten im willhaben-Chat und verhandle selbst bis zum Deal. „Stopp“ oben hält mich sofort an.`
       : "Für echte Verkäufer habe ich gerade kein passendes Inserat gefunden – deshalb schreibe ich niemandem.",
     task._id,
   );
@@ -396,7 +391,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
           marketPrice: market,
           buyerModel: textModel,
           hooks: {
-            buyerSays: (text, offer) => sendWithApproval(id, p.title, p.url, text, offer),
+            buyerSays: (text, offer) => sendToSeller(id, p.title, p.url, text, offer),
             nextReply: async () => {
               const until = Date.now() + REPLY_WAIT_MS;
               while (Date.now() < until) {
@@ -427,7 +422,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
               if (!conv) return;
               const alreadySent = conv.lines.some((l) => l.role === "buyer" && l.text === last?.text);
               if (last?.role === "buyer" && !alreadySent && o.walkReason !== "Keine Antwort vom Verkäufer") {
-                await sendWithApproval(id, p.title, p.url, last.text, o.dealPrice);
+                await sendToSeller(id, p.title, p.url, last.text, o.dealPrice);
               }
               const after = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as {
                 lines: { role: "buyer" | "seller"; text: string }[];
@@ -511,6 +506,7 @@ let running = false;
 
 async function run(raw: Task) {
   running = true;
+  await chromeQueue; // a login or send step finishes first – one Chrome, one job at a time
   const started = Date.now();
   // The job works with the main item only; wishes stay wishes (a plus, never a filter).
   const task: Task = { ...raw, query: mainQuery(raw.query, raw.product) };
@@ -595,6 +591,70 @@ client.onUpdate(api.dashboard.chromeSize, {}, async (panel: Size | null) => {
 client.onUpdate(api.agent.nextTask, { secret }, (task: Task | null) => {
   if (task && !running) void run(task);
 });
+
+// ---- willhaben login: a real Chrome window on this PC, you log in there yourself ----
+const MY_PROFILE = "https://www.willhaben.at/iad/myprofile";
+let loggingIn = false;
+
+/** Logged in = willhaben shows your profile page instead of its login (checked twice). */
+async function loggedIn(p: typeof page): Promise<boolean> {
+  try {
+    const u = new URL(p.url());
+    if (u.hostname !== "www.willhaben.at" || !u.pathname.startsWith("/iad/myprofile")) return false;
+    return !(await visibleLogin(p));
+  } catch {
+    return false;
+  }
+}
+
+async function checkLogin() {
+  if (running || loggingIn) return;
+  await withChrome("", async () => {
+    await page.goto(MY_PROFILE, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await pause(2_500);
+    const ok = (await loggedIn(page)) && (await pause(1_500), await loggedIn(page));
+    await page.goto("about:blank").catch(() => {}); // the profile page does not stay open
+    await client.mutation(api.agent.setLogin, { secret, state: ok ? "ok" : "no" }).catch(() => {});
+    console.log(`willhaben: ${ok ? "angemeldet" : "nicht angemeldet"}`);
+  }, false);
+}
+
+async function loginWindow() {
+  if (loggingIn) return;
+  loggingIn = true;
+  while (running) await pause(2_000); // never in the middle of a search
+  let ok = false;
+  await withChrome("", async () => {
+    await browser.context.close().catch(() => {});
+    const win = await openBrowser({ profileDir: PROFILE, visible: true, unlocked: true });
+    await client.mutation(api.agent.setLogin, { secret, state: "open" }).catch(() => {});
+    console.log("willhaben: Anmeldefenster offen – bitte dort selbst einloggen (5 Minuten)");
+    await win.page.goto(MY_PROFILE, { waitUntil: "domcontentloaded" }).catch(() => {});
+    const until = Date.now() + 5 * 60_000;
+    let hits = 0;
+    while (Date.now() < until && !win.page.isClosed()) {
+      hits = (await loggedIn(win.page)) ? hits + 1 : 0;
+      if (hits >= 2) {
+        ok = true;
+        break;
+      }
+      await pause(2_000);
+    }
+    await pause(1_500); // let the login cookies settle in the profile
+    await win.context.close().catch(() => {});
+    browser = await openBrowser({ profileDir: PROFILE, visible });
+    page = browser.page;
+    await page.setViewportSize(viewport).catch(() => {});
+  }, false);
+  loggingIn = false;
+  await client.mutation(api.agent.setLogin, { secret, state: ok ? "ok" : "failed" }).catch(() => {});
+  console.log(`willhaben: ${ok ? "angemeldet ✓" : "Anmeldung nicht erkannt"}`);
+}
+
+client.onUpdate(api.agent.loginRequest, { secret }, (state: string | null) => {
+  if (state === "requested") void loginWindow();
+});
+void checkLogin();
 
 console.log(`Agent verbunden mit ${convexUrl}`);
 console.log(`Chrome läuft ${visible ? "sichtbar" : "im Hintergrund"} · nur Lesen, nur willhaben · Strg+C beendet`);

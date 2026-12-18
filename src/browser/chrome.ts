@@ -27,7 +27,11 @@ export function mayRequest(method: string, url: string): boolean {
 
 export type AgentBrowser = { context: BrowserContext; page: Page; blocked: () => number };
 
-export async function openBrowser(opts: { profileDir: string; visible: boolean }): Promise<AgentBrowser> {
+/**
+ * `unlocked` is only for the login window: you type your willhaben login there yourself,
+ * so its requests are not limited – the agent itself never types into it.
+ */
+export async function openBrowser(opts: { profileDir: string; visible: boolean; unlocked?: boolean }): Promise<AgentBrowser> {
   const context = await chromium.launchPersistentContext(opts.profileDir, {
     channel: "chrome",
     headless: !opts.visible,
@@ -35,7 +39,7 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
     locale: "de-AT",
   });
   let blocked = 0;
-  await context.route("**/*", (route) => {
+  if (!opts.unlocked) await context.route("**/*", (route) => {
     const req = route.request();
     if (mayRequest(req.method(), req.url())) return route.continue();
     blocked++;

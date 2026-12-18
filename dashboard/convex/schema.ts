@@ -136,6 +136,12 @@ export default defineSchema({
   settings: defineTable({
     mode: v.union(v.literal("ai"), v.literal("game"), v.literal("real")),
     realConfirmed: v.boolean(),
+    // Real mode sends by itself; "Stopp" halts every further message at once.
+    realStopped: v.optional(v.boolean()),
+    // willhaben login of the agent's Chrome (you log in yourself in a Chrome window on the PC).
+    login: v.optional(
+      v.union(v.literal("unknown"), v.literal("no"), v.literal("requested"), v.literal("open"), v.literal("ok"), v.literal("failed")),
+    ),
   }),
 
   // Size of the Chrome panel on screen; the agent shapes its browser window to match.

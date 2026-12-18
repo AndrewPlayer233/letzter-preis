@@ -2,6 +2,7 @@
 // all of them at once. The negotiation itself is Grok Build's runNegotiations() – this file
 // only casts the sellers and reports every message live (hooks), without changing the rules.
 import type { ListingInput } from "../listing.ts";
+import { acceptsInText, priceInText } from "./reply.ts";
 import { runNegotiations, type NegotiationResult, type SellerHandle, type UserChannel } from "../loop.ts";
 import type { TextModel } from "../model.ts";
 import { redactPii } from "../redact.ts";
@@ -213,9 +214,12 @@ export async function negotiateWithHuman(input: {
       // No answer is no agreement: the negotiation ends instead of taking the asking price.
       if (!r) throw new SellerSilent();
       lines.push({ role: "seller", text: r.text });
-      if (r.accept && offerCents !== null) return { message: r.text, askCents: offerCents, intent: "accept" };
+      // People often type the price into the message instead of the price field – it counts too.
+      const priceCents = r.price !== null ? r.price * 100 : priceInText(r.text, listing.priceCents);
+      const yes = r.accept || (priceCents === null && acceptsInText(r.text));
+      if (yes && offerCents !== null) return { message: r.text, askCents: offerCents, intent: "accept" };
       if (detectScam(r.text)) return { message: r.text, askCents: currentAsk, intent: "scam" };
-      if (r.price !== null) currentAsk = r.price * 100;
+      if (priceCents !== null) currentAsk = priceCents;
       return { message: r.text, askCents: currentAsk, intent: "counter" };
     },
   };

@@ -412,3 +412,40 @@ export const conversationOf = query({
     return n ? { url: n.conversationUrl ?? null, listingUrl: n.url ?? null, lines: n.lines } : null;
   },
 });
+
+/** Real mode sends at once – unless the presenter pressed "Stopp" or left the real mode. */
+export const autoSend = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string(), offer: v.union(v.number(), v.null()) },
+  handler: async (ctx, { secret, negotiationId, text, offer }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.kind !== "real") return "gone" as const;
+    const settings = await ctx.db.query("settings").first();
+    if (settings?.mode !== "real" || !settings.realConfirmed) return "gone" as const;
+    if (settings.realStopped) return "stopped" as const;
+    await ctx.db.patch(negotiationId, { status: "approved", pendingText: text, ...(offer !== null ? { lastOffer: offer } : {}) });
+    return "send" as const;
+  },
+});
+
+/** The login state the dashboard asked for ("requested" = open the login window). */
+export const loginRequest = query({
+  args: { secret: v.string() },
+  handler: async (ctx, { secret }) => {
+    checkSecret(secret);
+    return (await ctx.db.query("settings").first())?.login ?? "unknown";
+  },
+});
+
+export const setLogin = mutation({
+  args: {
+    secret: v.string(),
+    state: v.union(v.literal("no"), v.literal("open"), v.literal("ok"), v.literal("failed")),
+  },
+  handler: async (ctx, { secret, state }) => {
+    checkSecret(secret);
+    const row = await ctx.db.query("settings").first();
+    if (row) await ctx.db.patch(row._id, { login: state });
+    else await ctx.db.insert("settings", { mode: "ai", realConfirmed: false, login: state });
+  },
+});

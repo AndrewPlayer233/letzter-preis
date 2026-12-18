@@ -11,7 +11,7 @@ const OPEN_FORM = /anfrage senden|nachricht schreiben|verkäufer kontaktieren|ko
 const SEND = /^(nachricht senden|senden|anfrage senden|abschicken)$/i;
 const DONE = /nachricht (wurde )?(erfolgreich )?(gesendet|verschickt)|anfrage (wurde )?gesendet|vielen dank für (deine|ihre) (nachricht|anfrage)/i;
 
-async function visibleLogin(page: Page): Promise<boolean> {
+export async function visibleLogin(page: Page): Promise<boolean> {
   const login = page.getByRole("button", { name: /^einloggen$/i }).or(page.getByRole("link", { name: /^einloggen$/i }));
   return (await login.count()) > 0 && (await login.first().isVisible().catch(() => false));
 }
