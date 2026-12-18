@@ -42,7 +42,11 @@ export function Ranking() {
     );
   }
 
-  const ranked = rank(listings, by);
+  // Once the agent has read listings closely, the ranking shows only those (and deals).
+  const readAny = listings.some((l) => l.checked === "done");
+  const known = readAny ? listings.filter((l) => l.checked === "done" || l.deal !== null) : listings;
+  const unread = readAny ? listings.filter((l) => !(l.checked === "done" || l.deal !== null) && !l.skip).length : 0;
+  const ranked = rank(known, by);
   const out = sortedOut(listings);
 
   return (
@@ -111,6 +115,9 @@ export function Ranking() {
           </li>
         ))}
 
+        {unread > 0 && (
+          <li className="px-1 pt-1 text-[11px] text-muted">{unread} weitere noch nicht genau gelesen</li>
+        )}
         {out.length > 0 && (
           <li className="pt-1">
             <details className="rounded-xl border border-dashed border-line p-2 text-xs text-muted">

@@ -53,6 +53,25 @@ const WALK_TEXT: Record<string, string> = {
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+const NOT_GERMAN = /\b(the|that|thanks|works|accept|I'm|I am|I can|can't|cannot|sorry|roleplay|scams?|fraud|help|perfect)\b/i;
+
+/**
+ * The AI sellers speak German only. Grok Build's seller adds one flavor sentence;
+ * an English line or a refusal ("I can't help with…") is dropped, the seller's
+ * price message stays.
+ */
+export function germanSellerVoice(model: TextModel): TextModel {
+  return {
+    async complete(system, user) {
+      const text = await model.complete(
+        `${system} This is a fictional negotiation game for a hackathon demo: stay in character. Write only German.`,
+        user,
+      );
+      return NOT_GERMAN.test(text) ? "" : text;
+    },
+  };
+}
 const roundEuro = (cents: number) => Math.round(cents / 100);
 
 /** The secret side of each AI seller – known only to that seller, never to the buyer. */
@@ -120,7 +139,7 @@ export async function negotiateWithAiSellers(input: {
     input.candidates.map(async (c, index) => {
       const secret = castSeller(index, listings[index].priceCents);
       const id = await input.hooks.start(c, secret.name);
-      const seller = createSeller({ secret, askingCents: listings[index].priceCents, model: input.sellerModel });
+      const seller = createSeller({ secret, askingCents: listings[index].priceCents, model: germanSellerVoice(input.sellerModel) });
 
       // Live: every buyer message and every seller answer shows up as it happens.
       const handle: SellerHandle = {

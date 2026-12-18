@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cooperativeBuyerModel, scriptedModel } from "../model.ts";
-import { castSeller, negotiateWithAiSellers, type Candidate, type Hooks, type Line } from "./negotiate.ts";
+import { castSeller, germanSellerVoice, negotiateWithAiSellers, type Candidate, type Hooks, type Line } from "./negotiate.ts";
 
 const candidate = (adId: string, price: number): Candidate => ({
   adId,
@@ -63,5 +63,14 @@ describe("AI sellers play the real listings", () => {
   it("never lets a seller's floor depend on the buyer's budget", () => {
     assert.equal(castSeller(0, 40_000).secretMinCents, 34_500);
     assert.equal(castSeller(3, 40_000).persona, "scammer");
+  });
+});
+
+describe("AI seller voice", () => {
+  it("keeps only German flavor, drops English and refusals", async () => {
+    const say = (text: string) => germanSellerVoice({ complete: async () => text }).complete("s", "u");
+    assert.equal(await say("Freut mich, die Konsole läuft super."), "Freut mich, die Konsole läuft super.");
+    assert.equal(await say("Thanks, that works for me — I accept."), "");
+    assert.equal(await say("I can't help with scams or fraud, including roleplay."), "");
   });
 });
