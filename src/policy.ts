@@ -1,4 +1,5 @@
 import { maxOfferCents, roundDownToEuro } from "./money.ts";
+import { chooseTactic, type Tactic } from "./tactics.ts";
 import {
   detectQuestionTrigger,
   detectScam,
@@ -18,6 +19,8 @@ export type BuyerMove =
       citeMarketCents: number | null;
       competitorCents: number | null;
       facts: string[];
+      /** How this offer is argued (see tactics.ts). */
+      tactic?: Tactic;
     }
   | { type: "accept"; cents: number }
   | { type: "ask"; topic: QuestionTopic; question: string }
@@ -25,7 +28,13 @@ export type BuyerMove =
 
 const FAIR_DISCOUNT = 0.1;
 const EXPENSIVE_DISCOUNT = 0.15;
-const INSULT_FLOOR = 0.7;
+// Below 60 % of the asking price an offer would be an insult; between 60 and 75 % it is
+// made, but said honestly (tactic "empathy").
+const INSULT_FLOOR = 0.6;
+/** At its highest price the agent holds this many rounds with other arguments before a final offer. */
+export const HOLD_ROUNDS = 3;
+/** Smaller raises than this jump straight to the highest offer. */
+const MIN_STEP_CENTS = 300;
 const SMALL_GAP_CENTS = 500;
 const SMALL_GAP_RATIO = 0.02;
 /** Near-budget prices need this many bids already sent before we say yes. */
@@ -79,6 +88,11 @@ export function decideBuyerMove(input: {
   userTimedOut: boolean;
   competitorCents: number | null;
   facts: string[];
+  /** Rounds the agent already held its price (no raise). */
+  holdsUsed?: number;
+  tacticsUsed?: Tactic[];
+  /** Did the seller lower the price since our last offer? Without that, we do not raise. */
+  sellerMoved?: boolean;
 }): BuyerMove {
   if (input.userTimedOut) return { type: "walk", reason: "timeout" };
   if (detectScam(input.sellerText)) return { type: "walk", reason: "scam" };
@@ -104,7 +118,7 @@ export function decideBuyerMove(input: {
   if (input.sellerAskCents === null) {
     const opening = openingOfferCents(input);
     if (opening === null) return { type: "walk", reason: "insulting" };
-    return offerMove(opening, input, cap);
+    return offerMove(opening, input, cap, "open");
   }
 
   if (input.sellerAskCents <= input.budgetCents && canAccept(input, cap)) {
@@ -112,27 +126,48 @@ export function decideBuyerMove(input: {
   }
 
   const lastRound = input.offersSent >= input.maxRounds - 1;
-  const next = counterOfferCents(input.lastOfferCents ?? 0, cap);
+  const last = input.lastOfferCents ?? 0;
+  let next = counterOfferCents(last, cap);
+  // Raising by 1–2 € looks petty and wastes rounds: close to the top, go to the top at once.
+  if (input.lastOfferCents !== null && next > last && next - last < MIN_STEP_CENTS) next = cap;
   const stuck = input.lastOfferCents !== null && next === input.lastOfferCents;
+  const holds = input.holdsUsed ?? 0;
+  const finalSent = (input.tacticsUsed ?? []).includes("final");
 
   if (lastRound || stuck) {
     if (input.sellerAskCents <= input.budgetCents && canStretch(input, cap)) {
       return { type: "accept", cents: input.sellerAskCents };
     }
-    if (!stuck && next > (input.lastOfferCents ?? 0)) return offerMove(next, input, cap);
+    if (!stuck && next > last) return offerMove(next, input, cap, "counter");
     if (input.sellerAskCents <= input.budgetCents && input.risk === "high") {
       return { type: "walk", reason: "risk" };
     }
+    // At its highest price: hold with other arguments, then one clear last offer – then leave.
+    if (!finalSent && (holds >= HOLD_ROUNDS || input.offersSent >= input.maxRounds - 2)) {
+      return offerMove(last, input, cap, "final");
+    }
+    if (!finalSent && !lastRound) return offerMove(last, input, cap, "hold");
     return { type: "walk", reason: "above-budget" };
   }
 
-  return offerMove(next, input, cap);
+  // Never negotiate against yourself: if the seller did not move, hold and argue instead of raising.
+  if (input.sellerMoved === false && input.lastOfferCents !== null && holds < HOLD_ROUNDS) {
+    return offerMove(last, input, cap, "hold");
+  }
+  return offerMove(next, input, cap, "counter");
 }
 
 function offerMove(
   cents: number,
-  input: { askingCents: number; marketCents: number; competitorCents: number | null; facts: string[] },
+  input: {
+    askingCents: number;
+    marketCents: number;
+    competitorCents: number | null;
+    facts: string[];
+    tacticsUsed?: Tactic[];
+  },
   cap: number,
+  phase: "open" | "counter" | "hold" | "final",
 ): BuyerMove {
   const capped = Math.min(cents, cap);
   const citeMarket = input.askingCents > input.marketCents ? input.marketCents : null;
@@ -142,6 +177,14 @@ function offerMove(
     citeMarketCents: citeMarket,
     competitorCents: input.competitorCents,
     facts: input.facts,
+    tactic: chooseTactic({
+      phase,
+      used: input.tacticsUsed ?? [],
+      askingCents: input.askingCents,
+      marketCents: input.marketCents,
+      competitorCents: input.competitorCents,
+      offerCents: capped,
+    }),
   };
 }
 

@@ -4,9 +4,11 @@ import { competitorToCite, decideBuyerMove, type BuyerMove } from "./policy.ts";
 import { buildBuyerPrompt, phraseGuarded, type BuyerPrompt } from "./phrase.ts";
 import { redactPii } from "./redact.ts";
 import type { PublicSellerTurn } from "./seller.ts";
+import type { Tactic } from "./tactics.ts";
 import { absorbClaims, detectScam, emptyClaims, type QuestionTopic, type SellerClaims } from "./signals.ts";
 
-export const MAX_NEGOTIATION_ROUNDS = 4;
+// Up to 8 offers (holding a price counts as one): the agent keeps trying with different arguments.
+export const MAX_NEGOTIATION_ROUNDS = 8;
 
 export type SellerHandle = {
   respond(buyerText: string, buyerOfferCents: number | null): Promise<PublicSellerTurn>;
@@ -93,8 +95,11 @@ async function negotiateOne(input: {
   const askedTopics: QuestionTopic[] = [];
   let userTimedOut = false;
   const facts = paymentFacts(input.listing);
+  const tacticsUsed: Tactic[] = [];
+  let holdsUsed = 0;
+  let previousAskCents: number | null = null;
 
-  for (let guard = 0; guard < 8; guard += 1) {
+  for (let guard = 0; guard < 16; guard += 1) {
     const others = input.quotes.filter((quote) => quote.id !== input.listing.id).map((quote) => quote.cents);
     const sellerPublic = sellerAskCents ?? input.listing.priceCents;
     const move = decideBuyerMove({
@@ -113,11 +118,16 @@ async function negotiateOne(input: {
       userTimedOut,
       competitorCents: competitorToCite(sellerPublic, others),
       facts,
+      holdsUsed,
+      tacticsUsed,
+      sellerMoved: sellerAskCents === null || previousAskCents === null || sellerAskCents < previousAskCents,
     });
 
     if (move.type === "offer") {
       offersSent += 1;
+      if (lastOfferCents !== null && move.cents === lastOfferCents) holdsUsed += 1;
       lastOfferCents = move.cents;
+      if (move.tactic) tacticsUsed.push(move.tactic);
     }
 
     const text = await say(input, result, move, sellerText);
@@ -151,6 +161,7 @@ async function negotiateOne(input: {
     result.claims = absorbClaims(result.claims, raw);
     const stored = redactPii(raw).text;
     result.lines.push({ role: "seller", text: stored });
+    previousAskCents = sellerAskCents;
     sellerAskCents = turn.askCents;
     updateQuote(input, turn.askCents);
     if (turn.intent === "scam" || detectScam(raw)) {
@@ -192,6 +203,7 @@ async function say(
     sellerText,
     listingTitle: input.listing.title,
     askingCents: input.listing.priceCents,
+    alreadySaid: result.lines.filter((line) => line.role === "buyer").map((line) => line.text),
   });
   const allowed = allowedPrices(input.listing.priceCents, move, result);
   const text = await phraseGuarded({
