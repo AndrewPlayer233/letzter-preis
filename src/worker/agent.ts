@@ -9,6 +9,8 @@ import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/v
 import { readListing, type JsonModel, type Steckbrief } from "../check.ts";
 import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
+import type { TextModel } from "../model.ts";
+import { negotiateWithAiSellers, type Candidate, type Hooks } from "./negotiate.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
@@ -66,6 +68,12 @@ const model: JsonModel = {
   completeJson: (system, user, schemaName, schema) =>
     client.action(api.agent.grok, { secret, system, user, schemaName, schema, temperature: 0.2 }) as Promise<string>,
 };
+const textModel: TextModel = {
+  complete: (system, user) => client.action(api.agent.grok, { secret, system, user, temperature: 0.6 }) as Promise<string>,
+};
+
+const NEGOTIATE_WITH = 5;
+const ASK_TIMEOUT_MS = 120_000; // two minutes, then the agent leaves that seller
 
 async function search(task: Task): Promise<SearchHit[]> {
   await page.goto(searchUrl(task.query), { waitUntil: "domcontentloaded", timeout: 25_000 });
@@ -96,7 +104,7 @@ async function showInChrome(list: readonly Rated[]) {
 }
 
 /** Reads the cheapest candidates like a careful buyer, then rates everything again. */
-async function readClosely(task: Task, rated: readonly Rated[]) {
+async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candidate & { skip: string | null })[]> {
   await update(task._id, { phase: "liest die Inserate genau" });
   // Closest to the budget first (the budget itself never leaves this process).
   const toRead = pickForReading(rated, task.budget, READ_LIMIT);
@@ -157,6 +165,82 @@ async function readClosely(task: Task, rated: readonly Rated[]) {
   await say(
     `Ich habe ${okCount} Inserate genau gelesen. ${out}${best ? ` Am sichersten wirkt „${titles.get(best.adId)}“ (${best.safety}/100).` : ""}`,
   );
+  const skipOf = new Map(ratings.map((r) => [r.adId, r.skip]));
+  return enriched.map((h, i) => ({ ...h, url: rated[i].url, skip: skipOf.get(h.adId) ?? null }));
+}
+
+const median = (xs: number[]) => {
+  const s = [...xs].sort((a, b) => a - b);
+  return s.length ? s[Math.floor(s.length / 2)] : 0;
+};
+
+/** Mode "KI-Verkäufer": an AI seller plays each of the best listings; the agent negotiates with all at once. */
+async function negotiate(task: Task, listings: readonly (Candidate & { skip: string | null })[]) {
+  const candidates = pickForReading(listings, task.budget, NEGOTIATE_WITH).filter((c) => c.price !== null);
+  if (candidates.length === 0) return;
+  const market = median(listings.filter((l) => !l.skip && l.price !== null).map((l) => l.price as number));
+  const budget = task.budget ?? market; // without a budget, the market price is the limit
+  await update(task._id, { phase: "verhandelt mit den Verkäufern" });
+  caption = `Verhandelt mit ${candidates.length} Verkäufern gleichzeitig`;
+  await sendFrame(await captureFrame(page), page.url()).catch(() => {});
+
+  const hooks: Hooks = {
+    start: async (c, sellerName) =>
+      (await client.mutation(api.agent.startNegotiation, {
+        secret,
+        taskId: task._id,
+        adId: c.adId,
+        title: c.title,
+        sellerName,
+        askingPrice: c.price,
+      })) as string,
+    line: async (id, line, prices) => {
+      await client.mutation(api.agent.addLine, { secret, negotiationId: id, line, ...prices });
+    },
+    finish: async (id, o) => {
+      await client.mutation(api.agent.finishNegotiation, {
+        secret,
+        negotiationId: id,
+        status: o.status,
+        dealPrice: o.dealPrice,
+        walkReason: o.walkReason,
+        lines: o.lines,
+      });
+    },
+    ask: async (id, question) => {
+      const qid = await client.mutation(api.agent.ask, { secret, negotiationId: id, text: `❓ ${question}` });
+      const until = Date.now() + ASK_TIMEOUT_MS;
+      while (Date.now() < until) {
+        const answer = await client.query(api.agent.answerOf, { secret, questionId: qid }).catch(() => null);
+        if (answer === "weiter") return "weiter";
+        if (answer === "aussteigen") return null;
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+      return null;
+    },
+  };
+
+  const outcomes = await negotiateWithAiSellers({
+    candidates,
+    budget,
+    marketPrice: market,
+    buyerModel: textModel,
+    sellerModel: textModel,
+    hooks,
+  });
+
+  const deals = outcomes
+    .map((o, i) => ({ o, c: candidates[i] }))
+    .filter((x) => x.o.status === "deal" && x.o.dealPrice !== null)
+    .sort((a, b) => (a.o.dealPrice as number) - (b.o.dealPrice as number));
+  const scams = outcomes.filter((o) => o.status === "scam").length;
+  const best = deals[0];
+  console.log(`  Verhandlungen: ${deals.length} Deals, ${scams} Scams, ${outcomes.length - deals.length - scams} ohne Einigung`);
+  await say(
+    best
+      ? `Fertig verhandelt: ${deals.length} ${deals.length === 1 ? "Deal" : "Deals"}${scams ? `, ${scams} Scam erkannt` : ""}. Bester Deal: „${best.c.title}“ für ${best.o.dealPrice} € statt ${best.c.price} €. Gesendet wurde an echte Verkäufer nichts – das waren KI-Verkäufer.`
+      : `Fertig verhandelt – leider kein Deal in deinem Rahmen${scams ? `, aber ${scams} Scam erkannt` : ""}. Magst du das Budget anpassen?`,
+  );
 }
 
 let running = false;
@@ -188,7 +272,9 @@ async function run(task: Task) {
       await say(
         `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die passendsten genau.`,
       );
-      await readClosely(task, rated);
+      const read = await readClosely(task, rated);
+      const mode = (await client.query(api.agent.mode, { secret }).catch(() => "ai")) as string;
+      if (mode === "ai") await negotiate(task, read);
       await update(task._id, { status: "done", phase: "" });
     }
     console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);

@@ -39,12 +39,18 @@ export const list = query({
     const rows = await ctx.db.query("messages").order("desc").take(100);
     rows.reverse();
     const amounts = rows.filter((m) => m.role === "user").flatMap((m) => moneyAmounts(m.text));
-    return rows.map((m) => ({
-      _id: m._id,
-      role: m.role,
-      pending: m.pending ?? false,
-      text: maskAmounts(m.text, amounts),
-    }));
+    return await Promise.all(
+      rows.map(async (m) => {
+        const q = m.questionId ? await ctx.db.get(m.questionId) : null;
+        return {
+          _id: m._id,
+          role: m.role,
+          pending: m.pending ?? false,
+          text: maskAmounts(m.text, amounts),
+          question: q ? { id: q._id, answer: q.answer } : null,
+        };
+      }),
+    );
   },
 });
 
@@ -67,7 +73,7 @@ export const send = mutation({
   },
 });
 
-const CLEARED = ["messages", "tasks", "listings", "frames"] as const;
+const CLEARED = ["messages", "tasks", "listings", "frames", "negotiations", "questions"] as const;
 
 /** Fresh start: chat, jobs, hits and the browser picture. */
 export const clear = mutation({

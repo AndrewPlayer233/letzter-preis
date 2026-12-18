@@ -10,6 +10,7 @@ export function Chat() {
   const messages = useQuery(api.chat.list);
   const send = useMutation(api.chat.send);
   const clear = useMutation(api.chat.clear);
+  const answer = useMutation(api.dashboard.answerQuestion);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
@@ -86,6 +87,30 @@ export function Chat() {
                   </span>
                   denkt nach …
                 </p>
+              ) : m.question ? (
+                <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-amber-200 bg-amber-50 px-4 py-2.5">
+                  <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{m.text}</p>
+                  {m.question.answer === null ? (
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        onClick={() => answer({ questionId: m.question!.id, answer: "weiter" })}
+                        className="rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white"
+                      >
+                        Weiter verhandeln
+                      </button>
+                      <button
+                        onClick={() => answer({ questionId: m.question!.id, answer: "aussteigen" })}
+                        className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink"
+                      >
+                        Aussteigen
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="mt-1.5 text-xs font-semibold text-amber-700">
+                      Deine Antwort: {m.question.answer === "weiter" ? "weiter verhandeln" : "aussteigen"}
+                    </p>
+                  )}
+                </div>
               ) : (
                 <p className="max-w-[80%] whitespace-pre-wrap rounded-2xl rounded-bl-md bg-canvas px-4 py-2.5 text-[15px] leading-relaxed">
                   {m.text}

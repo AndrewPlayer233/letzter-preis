@@ -27,6 +27,7 @@ export default defineSchema({
     role: v.union(v.literal("user"), v.literal("assistant")),
     text: v.string(),
     pending: v.optional(v.boolean()),
+    questionId: v.optional(v.id("questions")),
   }),
 
   // A buying job from the chat. The budget is secret: only the agent (with its secret) reads it.
@@ -63,6 +64,34 @@ export default defineSchema({
     checked: v.optional(checkState),
     steckbrief: v.optional(steckbrief),
   }).index("by_task", ["taskId"]),
+
+  // One negotiation between the buyer agent and a seller (an AI seller playing a real listing).
+  negotiations: defineTable({
+    taskId: v.id("tasks"),
+    adId: v.string(),
+    title: v.string(),
+    sellerName: v.string(),
+    status: v.union(v.literal("running"), v.literal("deal"), v.literal("walked"), v.literal("scam"), v.literal("skipped")),
+    askingPrice: v.union(v.number(), v.null()),
+    lastOffer: v.union(v.number(), v.null()),
+    sellerAsk: v.union(v.number(), v.null()),
+    dealPrice: v.union(v.number(), v.null()),
+    walkReason: v.union(v.string(), v.null()),
+    lines: v.array(v.object({ role: v.union(v.literal("buyer"), v.literal("seller")), text: v.string() })),
+  }).index("by_task", ["taskId"]),
+
+  // A question the agent asks you during a negotiation (e.g. a defect the seller mentioned).
+  questions: defineTable({
+    negotiationId: v.id("negotiations"),
+    text: v.string(),
+    answer: v.union(v.literal("weiter"), v.literal("aussteigen"), v.null()),
+  }),
+
+  // Which mode the dashboard runs in: AI sellers, the QR game, or real listings.
+  settings: defineTable({
+    mode: v.union(v.literal("ai"), v.literal("game"), v.literal("real")),
+    realConfirmed: v.boolean(),
+  }),
 
   // Size of the Chrome panel on screen; the agent shapes its browser window to match.
   chromeSize: defineTable({

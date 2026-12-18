@@ -139,3 +139,93 @@ export const patchListings = mutation({
     }
   },
 });
+
+const status = v.union(v.literal("running"), v.literal("deal"), v.literal("walked"), v.literal("scam"), v.literal("skipped"));
+const line = v.object({ role: v.union(v.literal("buyer"), v.literal("seller")), text: v.string() });
+
+export const startNegotiation = mutation({
+  args: {
+    secret: v.string(),
+    taskId: v.id("tasks"),
+    adId: v.string(),
+    title: v.string(),
+    sellerName: v.string(),
+    askingPrice: v.union(v.number(), v.null()),
+  },
+  handler: async (ctx, { secret, ...fields }) => {
+    checkSecret(secret);
+    return await ctx.db.insert("negotiations", {
+      ...fields,
+      status: "running",
+      lastOffer: null,
+      sellerAsk: fields.askingPrice,
+      dealPrice: null,
+      walkReason: null,
+      lines: [],
+    });
+  },
+});
+
+/** One more message in a negotiation (live). */
+export const addLine = mutation({
+  args: {
+    secret: v.string(),
+    negotiationId: v.id("negotiations"),
+    line,
+    lastOffer: v.optional(v.union(v.number(), v.null())),
+    sellerAsk: v.optional(v.union(v.number(), v.null())),
+  },
+  handler: async (ctx, { secret, negotiationId, line: l, lastOffer, sellerAsk }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n) return;
+    await ctx.db.patch(negotiationId, {
+      lines: [...n.lines, l],
+      ...(lastOffer !== undefined && lastOffer !== null ? { lastOffer } : {}),
+      ...(sellerAsk !== undefined && sellerAsk !== null ? { sellerAsk } : {}),
+    });
+  },
+});
+
+export const finishNegotiation = mutation({
+  args: {
+    secret: v.string(),
+    negotiationId: v.id("negotiations"),
+    status,
+    dealPrice: v.union(v.number(), v.null()),
+    walkReason: v.union(v.string(), v.null()),
+    lines: v.array(line),
+  },
+  handler: async (ctx, { secret, negotiationId, ...fields }) => {
+    checkSecret(secret);
+    await ctx.db.patch(negotiationId, fields);
+  },
+});
+
+/** The agent asks you something; it shows in the chat with two buttons. */
+export const ask = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string() },
+  handler: async (ctx, { secret, negotiationId, text }) => {
+    checkSecret(secret);
+    const id = await ctx.db.insert("questions", { negotiationId, text, answer: null });
+    await ctx.db.insert("messages", { role: "assistant", text, questionId: id });
+    return id;
+  },
+});
+
+export const answerOf = query({
+  args: { secret: v.string(), questionId: v.id("questions") },
+  handler: async (ctx, { secret, questionId }) => {
+    checkSecret(secret);
+    return (await ctx.db.get(questionId))?.answer ?? null;
+  },
+});
+
+export const mode = query({
+  args: { secret: v.string() },
+  handler: async (ctx, { secret }) => {
+    checkSecret(secret);
+    const row = await ctx.db.query("settings").first();
+    return row?.mode ?? "ai";
+  },
+});

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Group, Panel as Pane, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Chat } from "./Chat";
 import { ChromeView } from "./ChromeView";
-import { Listings } from "./Listings";
+import { Negotiations } from "./Negotiations";
 import { MapView } from "./MapView";
 import { Panel } from "./Panel";
 import { Ranking } from "./Ranking";
@@ -77,7 +77,7 @@ export function Workspace() {
           <Handle direction="column" />
           <Pane id="deals" minSize="12" className="flex flex-col" style={PANE}>
             <Panel title="Verhandlungen" className="flex-1">
-              <Listings />
+              <Negotiations />
             </Panel>
           </Pane>
         </Group>

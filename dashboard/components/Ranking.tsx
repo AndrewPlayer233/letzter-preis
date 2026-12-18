@@ -13,8 +13,23 @@ const SORTS: { key: SortKey; label: string }[] = [
 
 /** Best listings first – by price or by safety. Sorted-out listings stay visible below, with the reason. */
 export function Ranking() {
-  const listings = useQuery(api.dashboard.listings);
+  const rows = useQuery(api.dashboard.listings);
+  const negotiations = useQuery(api.dashboard.negotiations);
   const [by, setBy] = useState<SortKey>("price");
+
+  // A deal replaces the asking price; a seller caught scamming drops out of the ranking.
+  const byAd = new Map((negotiations ?? []).map((n) => [n.adId, n]));
+  const listings = rows?.map((l) => {
+    const n = byAd.get(l.adId);
+    const deal = n?.status === "deal" ? n.dealPrice : null;
+    return {
+      ...l,
+      asking: l.price,
+      deal,
+      price: deal ?? l.price,
+      skip: l.skip ?? (n?.status === "scam" ? "Scam erkannt (Vorkasse/Link)" : null),
+    };
+  });
 
   if (!listings || listings.length === 0) {
     return (
@@ -70,7 +85,16 @@ export function Ranking() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold">{l.title}</p>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-extrabold text-brand">{euro(l.price)}</span>
+                  {l.deal !== null ? (
+                    <>
+                      <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-700 ring-1 ring-emerald-200">
+                        Deal {euro(l.deal)}
+                      </span>
+                      <span className="text-xs text-muted line-through">{euro(l.asking)}</span>
+                    </>
+                  ) : (
+                    <span className="text-sm font-extrabold text-brand">{euro(l.price)}</span>
+                  )}
                   {l.safetyLabel && (
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${SAFETY_STYLE[l.safetyLabel]}`}>
                       {l.safetyLabel} · {l.safety}
