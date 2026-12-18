@@ -27,7 +27,7 @@ export function ModeSwitch() {
   const mode = settings?.mode ?? "ai";
 
   // Viewers see which mode runs, but cannot switch.
-  if (!isPresenter) {
+  if (!isPresenter && mode === "real") {
     const label = MODES.find((m) => m.key === mode)?.label ?? "";
     return (
       <span className="flex items-center gap-2 text-xs font-semibold text-muted">
@@ -39,6 +39,10 @@ export function ModeSwitch() {
 
   const choose = (m: Mode) => {
     if (m === mode) return;
+    if (m === "real" && !isPresenter) {
+      window.alert("Real mode only runs on the owner's laptop – it writes to real sellers from their willhaben account. Try “AI sellers” or “Live game (QR)”!");
+      return;
+    }
     if (m === "real") {
       setSure(false);
       setAsking(true);

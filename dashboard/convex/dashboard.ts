@@ -1,7 +1,7 @@
 // Public reads for the screen. Never return a task's budget here.
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
-import { isPresenterKey, requirePresenter } from "./presenter";
+import { isPresenterKey, requirePresenter, requirePresenterInRealMode } from "./presenter";
 import { clearAll } from "./reset";
 
 export const current = query({
@@ -67,7 +67,7 @@ export const negotiations = query({
 export const answerQuestion = mutation({
   args: { questionId: v.id("questions"), answer: v.union(v.literal("weiter"), v.literal("aussteigen")), key: v.string() },
   handler: async (ctx, { questionId, answer, key }) => {
-    requirePresenter(key);
+    await requirePresenterInRealMode(ctx, key);
     const q = await ctx.db.get(questionId);
     if (!q || q.answer !== null) return;
     await ctx.db.patch(questionId, { answer });
@@ -94,8 +94,9 @@ export const setMode = mutation({
     key: v.string(),
   },
   handler: async (ctx, { mode, confirmReal, key }) => {
-    requirePresenter(key);
     const row = await ctx.db.query("settings").first();
+    // Anyone may switch between the demo modes; entering or leaving real mode needs the presenter key.
+    if (mode === "real" || row?.mode === "real") requirePresenter(key);
     // The real mode needs a fresh "yes, I really want to buy" every time it is switched on.
     const stayingReal = mode === "real" && row?.mode === "real" && row.realConfirmed;
     const realConfirmed = mode === "real" ? stayingReal || confirmReal === true : false;

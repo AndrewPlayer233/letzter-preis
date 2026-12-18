@@ -3,7 +3,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { askGrok, type GrokMessage } from "./grok";
 import { maskAmounts, moneyAmounts } from "./mask";
-import { requirePresenter } from "./presenter";
+import { requirePresenterInRealMode } from "./presenter";
 import { clearAll } from "./reset";
 
 const MAX_LENGTH = 2000;
@@ -73,7 +73,7 @@ export const list = query({
 export const send = mutation({
   args: { text: v.string(), key: v.string() },
   handler: async (ctx, { text, key }) => {
-    requirePresenter(key);
+    await requirePresenterInRealMode(ctx, key);
     const clean = text.trim().slice(0, MAX_LENGTH);
     if (!clean) return { ok: false as const, reason: "empty" };
     const busy = await ctx.db
@@ -94,7 +94,7 @@ export const send = mutation({
 export const clear = mutation({
   args: { key: v.string() },
   handler: async (ctx, { key }) => {
-    requirePresenter(key);
+    await requirePresenterInRealMode(ctx, key);
     await clearAll(ctx);
   },
 });

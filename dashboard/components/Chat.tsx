@@ -14,6 +14,9 @@ export function Chat() {
   const clear = useMutation(api.chat.clear);
   const answer = useMutation(api.dashboard.answerQuestion);
   const { key, isPresenter } = usePresenter();
+  const mode = useQuery(api.dashboard.settings)?.mode;
+  // Everyone can try the demo modes; only real mode is the presenter's.
+  const canSteer = isPresenter || (mode !== undefined && mode !== "real");
   const [confirmClear, setConfirmClear] = useState(false);
   const [draft, setDraft] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
@@ -28,7 +31,7 @@ export function Chat() {
   async function submit(text: string) {
     const clean = text.trim();
     if (!clean) return;
-    if (!isPresenter) return;
+    if (!canSteer) return;
     const result = await send({ text: clean, key });
     if (result.ok) {
       setDraft("");
@@ -42,7 +45,7 @@ export function Chat() {
     <section className="flex min-h-0 flex-1 flex-col rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.06)]">
       <div className="flex items-center justify-between border-b border-line px-5 py-3">
         <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Chat with the agent</h2>
-        {isPresenter && messages && messages.length > 0 && (
+        {canSteer && messages && messages.length > 0 && (
           <button
             onClick={() => setConfirmClear(true)}
             className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
@@ -69,7 +72,7 @@ export function Chat() {
         {messages?.length === 0 && (
           <div className="mt-6 space-y-3 text-center">
             <p className="text-base text-muted">Tell me what you&apos;re looking for – I&apos;ll handle the rest.</p>
-            <div className={`flex flex-wrap justify-center gap-2 ${isPresenter ? "" : "hidden"}`}>
+            <div className={`flex flex-wrap justify-center gap-2 ${canSteer ? "" : "hidden"}`}>
               {EXAMPLES.map((e) => (
                 <button
                   key={e}
@@ -107,7 +110,7 @@ export function Chat() {
               ) : m.question ? (
                 <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-amber-200 bg-amber-50 px-4 py-2.5">
                   <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{m.text}</p>
-                  {m.question.answer === null && !isPresenter ? (
+                  {m.question.answer === null && !canSteer ? (
                     <p className="mt-1.5 text-xs font-semibold text-amber-700">Waiting for the presenter&apos;s answer …</p>
                   ) : m.question.answer === null ? (
                     <div className="mt-2 flex gap-2">
@@ -141,7 +144,7 @@ export function Chat() {
         <div ref={bottom} />
       </div>
 
-      {isPresenter ? (
+      {canSteer ? (
       <form
           onSubmit={(e) => {
             e.preventDefault();
