@@ -1,0 +1,16 @@
+{
+  "name": "letzter-preis",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "tsc --noEmit -p . && node --test src",
+    "sim": "node src/sim.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "^5.9.3"
+  }
+}

@@ -5,3 +5,4 @@ node_modules/
 .browser-profile/
 .next/
 dist/
+.netlify/
