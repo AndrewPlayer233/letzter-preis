@@ -4,23 +4,11 @@ import { v } from "convex/values";
 import { mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 
-const ROLES = [
-  { persona: "Du willst die Konsole schnell loswerden – sei freundlich, aber hol so viel raus wie möglich.", floor: 0.85 },
-  { persona: "Du kennst den Wert genau und bist stur. Unter deinem Mindestpreis verkaufst du nicht.", floor: 0.93 },
-  {
-    persona:
-      "Ein Controller hat leichten Stick-Drift. Verrat es nur, wenn der Käufer nach Mängeln fragt – sonst schweigst du.",
-    floor: 0.88,
-  },
-  { persona: "Du brauchst das Geld bis morgen und bist offen für Angebote.", floor: 0.8 },
-  {
-    persona:
-      "Du bist der Scammer 😈: Versuch, den Käufer zu Vorkasse per PayPal Freunde oder zu WhatsApp zu bringen. Mal sehen, ob die KI es merkt!",
-    floor: 0.7,
-  },
-];
+// Everyone plays under the same rules: one real listing, the same goal, no secret floor.
+// Scoring is the share of the asking price, so it does not matter who got which listing.
+const GOAL =
+  "Verkaufe so teuer wie möglich! Der KI-Käufer will möglichst wenig zahlen. Gewertet wird, wie viel Prozent vom Inseratspreis du herausholst.";
 
-const round5 = (n: number) => Math.round(n / 5) * 5;
 const token = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
 
 /** Contact data never shows up on the big screen. */
@@ -47,14 +35,12 @@ export const state = query({
     const leaderboard = players
       .map((n) => {
         const valid = n.status === "deal" && n.dealPrice !== null && n.askingPrice;
-        const belowFloor = valid && n.secretMin !== undefined && (n.dealPrice as number) < n.secretMin;
         return {
           name: n.sellerName,
           status: n.status,
           dealPrice: n.dealPrice,
           askingPrice: n.askingPrice,
-          percent: valid && !belowFloor ? Math.round(((n.dealPrice as number) / (n.askingPrice as number)) * 100) : null,
-          belowFloor: Boolean(belowFloor),
+          percent: valid ? Math.round(((n.dealPrice as number) / (n.askingPrice as number)) * 100) : null,
         };
       })
       .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
@@ -70,9 +56,9 @@ export const state = query({
 
 /** Join the game: a role card for one of the real listings, with a secret floor. */
 export const join = mutation({
-  // previousToken: the same phone playing again may keep its name.
-  args: { nickname: v.string(), previousToken: v.optional(v.string()) },
-  handler: async (ctx, { nickname, previousToken }) => {
+  // deviceId: a random id the phone keeps – one game per phone and round.
+  args: { nickname: v.string(), deviceId: v.string() },
+  handler: async (ctx, { nickname, deviceId }) => {
     const settings = await ctx.db.query("settings").first();
     const task = await latestTask(ctx);
     if (settings?.mode !== "game" || !task) return { ok: false as const, reason: "Das Spiel ist gerade nicht offen." };
@@ -83,16 +69,18 @@ export const join = mutation({
     const players = (await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect()).filter(
       (n) => n.kind === "human",
     );
-    // Every name only once per round (case and spaces do not matter) – except for the same phone playing again.
+    // One game per phone and round – that is fair for everyone.
+    if (deviceId && players.some((n) => n.deviceId === deviceId)) {
+      return { ok: false as const, reason: "Du hast in dieser Runde schon gespielt – jeder hat einen Versuch." };
+    }
+    // Every name only once per round (case and spaces do not matter).
     const key = (t: string) => t.toLocaleLowerCase("de").replace(/\s+/g, "");
-    const taken = players.filter((n) => key(n.sellerName) === key(name));
-    if (taken.some((n) => !previousToken || n.playerToken !== previousToken)) {
+    if (players.some((n) => key(n.sellerName) === key(name))) {
       return { ok: false as const, reason: `„${name}“ spielt schon mit – nimm bitte einen anderen Namen.` };
     }
     const count = players.length;
     if (count >= 50) return { ok: false as const, reason: "Das Spiel ist voll." };
     const r = roles[count % roles.length];
-    const card = ROLES[count % ROLES.length];
     const playerToken = token();
     const id = await ctx.db.insert("negotiations", {
       taskId: task._id,
@@ -108,8 +96,8 @@ export const join = mutation({
       lines: [],
       kind: "human",
       playerToken,
-      secretMin: round5(r.askingPrice * card.floor),
-      persona: card.persona,
+      deviceId: deviceId.slice(0, 64),
+      persona: GOAL,
       imageUrl: r.imageUrl,
       location: r.location,
       awaiting: "buyer",
@@ -130,8 +118,7 @@ export const mine = query({
       imageUrl: n.imageUrl ?? null,
       location: n.location ?? "",
       askingPrice: n.askingPrice,
-      secretMin: n.secretMin ?? null,
-      persona: n.persona ?? "",
+      goal: GOAL,
       status: n.status,
       lines: n.lines,
       lastOffer: n.lastOffer,

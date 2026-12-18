@@ -8,7 +8,17 @@ import { euro } from "@/lib/display";
 
 type Session = { id: Id<"negotiations">; token: string };
 const KEY = "lp-player";
-const PREVIOUS = "lp-player-previous";
+const DEVICE = "lp-device";
+
+/** A random id this phone keeps: one game per phone and round. */
+function deviceId(): string {
+  let id = window.localStorage.getItem(DEVICE);
+  if (!id) {
+    id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    window.localStorage.setItem(DEVICE, id);
+  }
+  return id;
+}
 
 function loadSession(): Session | null {
   try {
@@ -29,12 +39,7 @@ export function GameClient() {
   }, []);
   const save = (s: Session | null) => {
     if (s) window.localStorage.setItem(KEY, JSON.stringify(s));
-    else {
-      // Remember who we were, so "Nochmal spielen" may keep the same name.
-      const old = loadSession();
-      if (old) window.localStorage.setItem(PREVIOUS, old.token);
-      window.localStorage.removeItem(KEY);
-    }
+    else window.localStorage.removeItem(KEY);
     setSession(s);
   };
 
@@ -79,8 +84,7 @@ function Join({ onJoined }: { onJoined: (s: Session) => void }) {
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const previousToken = window.localStorage.getItem(PREVIOUS) ?? undefined;
-        const r = await join({ nickname: name, ...(previousToken ? { previousToken } : {}) });
+        const r = await join({ nickname: name, deviceId: deviceId() });
         setBusy(false);
         if (r.ok) onJoined({ id: r.negotiationId, token: r.token });
         else setError(r.reason);
@@ -89,8 +93,9 @@ function Join({ onJoined }: { onJoined: (s: Session) => void }) {
       <div className="rounded-2xl border border-line bg-white p-5">
         <p className="text-xl font-extrabold leading-tight">Werde Verkäufer!</p>
         <p className="mt-2 text-sm leading-relaxed text-ink/80">
-          Du bekommst ein echtes willhaben-Inserat {state.product ? `(${state.product})` : ""} und einen geheimen Mindestpreis.
-          Der KI-Agent will so günstig wie möglich kaufen. <b>Wer am meisten aus ihm herausholt, gewinnt.</b>
+          Du bekommst ein echtes willhaben-Inserat {state.product ? `(${state.product})` : ""} und verkaufst es an den KI-Agenten.
+          Er will so günstig wie möglich kaufen. <b>Wer den höchsten Anteil vom Inseratspreis herausholt, gewinnt.</b> Jeder hat
+          einen Versuch.
         </p>
         <p className="mt-2 text-xs text-muted">Es ist ein Spiel: niemand kauft oder verkauft wirklich.</p>
       </div>
@@ -133,7 +138,6 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
 
   const finished = me.status === "deal" || me.status === "walked" || me.status === "scam" || me.status === "skipped";
   const percent = me.dealPrice && me.askingPrice ? Math.round((me.dealPrice / me.askingPrice) * 100) : null;
-  const belowFloor = me.dealPrice !== null && me.secretMin !== null && me.dealPrice < me.secretMin;
 
   const send = async (accept: boolean) => {
     const p = Number(price.replace(",", "."));
@@ -165,10 +169,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
             </p>
           </div>
         </div>
-        <div className="mt-2 rounded-xl bg-amber-50 px-3 py-2 text-sm ring-1 ring-amber-200">
-          🤫 Dein geheimer Mindestpreis: <b>{euro(me.secretMin)}</b>
-        </div>
-        <p className="mt-2 text-xs leading-relaxed text-ink/80">{me.persona}</p>
+        <p className="mt-2 rounded-xl bg-brand-soft px-3 py-2 text-xs leading-relaxed text-ink/80">🎯 {me.goal}</p>
       </section>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-3 pb-3">
@@ -198,9 +199,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
           {me.status === "deal" ? (
             <>
               <p className="text-2xl font-extrabold text-emerald-600">Deal: {euro(me.dealPrice)}</p>
-              <p className="mt-1 text-sm">
-                {belowFloor ? "Unter deinem Mindestpreis – zählt leider nicht." : `Das sind ${percent} % vom Inseratspreis.`}
-              </p>
+              <p className="mt-1 text-sm">Das sind {percent} % vom Inseratspreis.</p>
             </>
           ) : me.status === "scam" ? (
             <p className="text-lg font-extrabold text-rose-600">Erwischt! Die KI hat den Scam erkannt 😄</p>
@@ -219,9 +218,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
               ))}
             </ol>
           )}
-          <button onClick={onLeave} className="mt-3 rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-white">
-            Nochmal spielen
-          </button>
+          <p className="mt-3 text-xs text-muted">Danke fürs Mitspielen! Jeder hat einen Versuch pro Runde.</p>
         </section>
       ) : me.yourTurn ? (
         <form

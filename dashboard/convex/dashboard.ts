@@ -59,7 +59,7 @@ export const negotiations = query({
     if (!task) return [];
     const rows = await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
     // The screen never shows a player's floor, role hint or phone token.
-    return rows.map(({ playerToken: _t, secretMin: _m, persona: _p, pendingReply: _r, conversationUrl: _c, ...visible }) => visible);
+    return rows.map(({ playerToken: _t, secretMin: _m, persona: _p, pendingReply: _r, conversationUrl: _c, deviceId: _d, ...visible }) => visible);
   },
 });
 

@@ -103,6 +103,7 @@ export default defineSchema({
     pendingText: v.optional(v.union(v.string(), v.null())),
     conversationUrl: v.optional(v.union(v.string(), v.null())),
     playerToken: v.optional(v.string()), // only the player's phone knows it
+    deviceId: v.optional(v.string()), // one game per phone and round
     secretMin: v.optional(v.number()), // the player's floor – never shown to the agent or the screen
     persona: v.optional(v.string()),
     imageUrl: v.optional(v.union(v.string(), v.null())),

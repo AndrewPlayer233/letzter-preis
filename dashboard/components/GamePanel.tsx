@@ -44,9 +44,7 @@ export function GamePanel() {
                   ? `${p.percent} % · ${euro(p.dealPrice)}`
                   : p.status === "scam"
                     ? "Scam erkannt 😄"
-                    : p.belowFloor
-                      ? "unter Mindestpreis"
-                      : p.status === "running" || p.status === "waiting"
+                    : p.status === "running" || p.status === "waiting"
                         ? "verhandelt …"
                         : "kein Deal"}
               </span>
