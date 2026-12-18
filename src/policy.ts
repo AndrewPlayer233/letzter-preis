@@ -1,5 +1,5 @@
 import { maxOfferCents, roundDownToEuro } from "./money.ts";
-import { chooseTactic, type Tactic } from "./tactics.ts";
+import { chooseTactic, type Tactic, type TacticPhase } from "./tactics.ts";
 import {
   detectQuestionTrigger,
   detectScam,
@@ -32,7 +32,9 @@ const EXPENSIVE_DISCOUNT = 0.15;
 // made, but said honestly (tactic "empathy").
 const INSULT_FLOOR = 0.6;
 /** At its highest price the agent holds this many rounds with other arguments before a final offer. */
-export const HOLD_ROUNDS = 3;
+export const HOLD_ROUNDS = 2;
+/** The first offer stays at least this share under the limit, so there is room for shrinking steps (Ackerman). */
+const ROOM_SHARE = 0.08;
 /** Smaller raises than this jump straight to the highest offer. */
 const MIN_STEP_CENTS = 300;
 const SMALL_GAP_CENTS = 500;
@@ -53,6 +55,11 @@ export function openingOfferCents(input: {
   const discount = expensive ? EXPENSIVE_DISCOUNT : FAIR_DISCOUNT;
   let offer = roundDownToEuro(input.askingCents * (1 - discount));
   if (input.targetCents !== null) offer = Math.min(offer, roundDownToEuro(input.targetCents));
+  // Never open at (or just under) the own limit: then every later round could only repeat the
+  // same price. Leave room for a few shrinking steps – unless the user named a lower price.
+  if (input.targetCents === null || input.targetCents >= cap) {
+    offer = Math.min(offer, Math.max(floor, roundDownToEuro(cap * (1 - ROOM_SHARE))));
+  }
   offer = Math.min(offer, cap);
   if (offer < floor) return null;
   return offer;
@@ -121,40 +128,48 @@ export function decideBuyerMove(input: {
     return offerMove(opening, input, cap, "open");
   }
 
-  if (input.sellerAskCents <= input.budgetCents && canAccept(input, cap)) {
-    return { type: "accept", cents: input.sellerAskCents };
-  }
-
+  const ask = input.sellerAskCents;
   const lastRound = input.offersSent >= input.maxRounds - 1;
+  const roundsLeft = input.maxRounds - input.offersSent;
   const last = input.lastOfferCents ?? 0;
-  let next = counterOfferCents(last, cap);
+  // Shrinking steps: each raise closes half of the room that is left (like Ackerman's 65-85-95-100).
+  let next = input.lastOfferCents === null ? cap : counterOfferCents(last, cap);
   // Raising by 1–2 € looks petty and wastes rounds: close to the top, go to the top at once.
   if (input.lastOfferCents !== null && next > last && next - last < MIN_STEP_CENTS) next = cap;
-  const stuck = input.lastOfferCents !== null && next === input.lastOfferCents;
-  const holds = input.holdsUsed ?? 0;
+  const atTop = input.lastOfferCents !== null && next <= last;
+
+  if (ask <= input.budgetCents && canAccept(input, cap, next)) {
+    return { type: "accept", cents: ask };
+  }
+  const holds = input.holdsUsed ?? 0; // rounds held in a row at the current price
   const finalSent = (input.tacticsUsed ?? []).includes("final");
 
-  if (lastRound || stuck) {
-    if (input.sellerAskCents <= input.budgetCents && canStretch(input, cap)) {
-      return { type: "accept", cents: input.sellerAskCents };
-    }
-    if (!stuck && next > last) return offerMove(next, input, cap, "counter");
-    if (input.sellerAskCents <= input.budgetCents && input.risk === "high") {
-      return { type: "walk", reason: "risk" };
-    }
+  if (atTop) {
+    if (ask <= input.budgetCents && canStretch(input, cap)) return { type: "accept", cents: ask };
+    if (ask <= input.budgetCents && input.risk === "high") return { type: "walk", reason: "risk" };
+    if (finalSent) return { type: "walk", reason: "above-budget" };
     // At its highest price: hold with other arguments, then one clear last offer – then leave.
-    if (!finalSent && (holds >= HOLD_ROUNDS || input.offersSent >= input.maxRounds - 2)) {
-      return offerMove(last, input, cap, "final");
-    }
-    if (!finalSent && !lastRound) return offerMove(last, input, cap, "hold");
-    return { type: "walk", reason: "above-budget" };
-  }
-
-  // Never negotiate against yourself: if the seller did not move, hold and argue instead of raising.
-  if (input.sellerMoved === false && input.lastOfferCents !== null && holds < HOLD_ROUNDS) {
+    if (lastRound || holds >= HOLD_ROUNDS || roundsLeft <= 2) return offerMove(last, input, cap, "final");
     return offerMove(last, input, cap, "hold");
   }
-  return offerMove(next, input, cap, "counter");
+
+  // Rounds are running out before the top was reached: one clear last offer at the top.
+  if (lastRound || roundsLeft <= 2) return offerMove(cap, input, cap, "final");
+
+  // Never negotiate against yourself: if the seller did not move, hold once and ask an open
+  // question first – only then a small step, and only in exchange for one from the seller.
+  const sellerStill = input.sellerMoved === false;
+  if (sellerStill && input.lastOfferCents !== null && holds === 0) return offerMove(last, input, cap, "hold");
+
+  // Never offer the seller's own price or more: meet in the middle, or take a price that is close.
+  if (ask !== null && next >= ask) {
+    const middle = roundDownToEuro(last + (ask - last) / 2);
+    if (middle - last < MIN_STEP_CENTS && ask <= input.budgetCents && canStretch(input, cap)) {
+      return { type: "accept", cents: ask };
+    }
+    next = Math.max(last, middle);
+  }
+  return offerMove(next, input, cap, sellerStill ? "nudge" : "counter");
 }
 
 function offerMove(
@@ -162,15 +177,18 @@ function offerMove(
   input: {
     askingCents: number;
     marketCents: number;
+    sellerAskCents: number | null;
     competitorCents: number | null;
     facts: string[];
     tacticsUsed?: Tactic[];
   },
   cap: number,
-  phase: "open" | "counter" | "hold" | "final",
+  phase: TacticPhase,
 ): BuyerMove {
   const capped = Math.min(cents, cap);
-  const citeMarket = input.askingCents > input.marketCents ? input.marketCents : null;
+  // The market is an argument only while the seller's CURRENT price is above it.
+  const current = input.sellerAskCents ?? input.askingCents;
+  const citeMarket = current > input.marketCents ? input.marketCents : null;
   return {
     type: "offer",
     cents: capped,
@@ -180,7 +198,7 @@ function offerMove(
     tactic: chooseTactic({
       phase,
       used: input.tacticsUsed ?? [],
-      askingCents: input.askingCents,
+      askingCents: phase === "open" ? input.askingCents : current,
       marketCents: input.marketCents,
       competitorCents: input.competitorCents,
       offerCents: capped,
@@ -188,7 +206,7 @@ function offerMove(
   };
 }
 
-function canAccept(input: Parameters<typeof decideBuyerMove>[0], cap: number): boolean {
+function canAccept(input: Parameters<typeof decideBuyerMove>[0], cap: number, nextCents: number): boolean {
   const ask = input.sellerAskCents;
   if (ask === null || ask > input.budgetCents) return false;
   if (!canStretch(input, cap)) return false;
@@ -200,7 +218,11 @@ function canAccept(input: Parameters<typeof decideBuyerMove>[0], cap: number): b
   if (last !== null && ask <= last) return true;
   if (last !== null && !near && ask - last <= SMALL_GAP_CENTS) return true;
   if (last !== null && !near && ask - last <= Math.round(last * SMALL_GAP_RATIO)) return true;
-  if (near && input.offersSent >= BIDS_BEFORE_NEAR_BUDGET) return true;
+  // A price between the limit and the budget is taken once a counter would hardly change it;
+  // while there is still real room, counter first instead of paying more than needed.
+  if (near && input.offersSent >= BIDS_BEFORE_NEAR_BUDGET) {
+    return ask - nextCents <= Math.max(SMALL_GAP_CENTS, Math.round(nextCents * SMALL_GAP_RATIO));
+  }
   return false;
 }
 

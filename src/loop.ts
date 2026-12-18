@@ -120,12 +120,14 @@ async function negotiateOne(input: {
       facts,
       holdsUsed,
       tacticsUsed,
-      sellerMoved: sellerAskCents === null || previousAskCents === null || sellerAskCents < previousAskCents,
+      // Moved = lower than the seller's last price (or than the listing, for the first answer).
+      sellerMoved: sellerAskCents === null || sellerAskCents < (previousAskCents ?? input.listing.priceCents),
     });
 
     if (move.type === "offer") {
       offersSent += 1;
-      if (lastOfferCents !== null && move.cents === lastOfferCents) holdsUsed += 1;
+      // Rounds held in a row at the same price – a raise starts counting again.
+      holdsUsed = lastOfferCents !== null && move.cents === lastOfferCents ? holdsUsed + 1 : 0;
       lastOfferCents = move.cents;
       if (move.tactic) tacticsUsed.push(move.tactic);
     }

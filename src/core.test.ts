@@ -104,9 +104,16 @@ describe("offers", () => {
     assert.equal(openingOfferCents({
       askingCents: 40_000,
       marketCents: 50_000,
-      budgetCents: budget,
+      budgetCents: 45_000,
       targetCents: null,
     }), 36_000);
+    // A tight budget: the opening stays 8 % under the limit (368 €), so there is room to move.
+    assert.equal(openingOfferCents({
+      askingCents: 40_000,
+      marketCents: 50_000,
+      budgetCents: budget,
+      targetCents: null,
+    }), 33_800);
     assert.equal(openingOfferCents({
       askingCents: 60_000,
       marketCents: 50_000,
