@@ -81,7 +81,7 @@ export const join = mutation({
     const count = (await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect()).filter(
       (n) => n.kind === "human",
     ).length;
-    if (count >= 40) return { ok: false as const, reason: "Das Spiel ist voll." };
+    if (count >= 50) return { ok: false as const, reason: "Das Spiel ist voll." };
     const r = roles[count % roles.length];
     const card = ROLES[count % ROLES.length];
     const playerToken = token();
