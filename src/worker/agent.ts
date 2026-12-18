@@ -74,7 +74,7 @@ async function run(task: Task) {
     await say("Die Suche auf willhaben hat gerade nicht geklappt – ich versuche es gleich nochmal, wenn du mir schreibst.").catch(() => {});
   } finally {
     stop();
-    caption = "fertig";
+    caption = ""; // no label on the picture while the agent is idle
     running = false;
   }
   const next = (await client.query(api.agent.nextTask, { secret })) as Task | null;

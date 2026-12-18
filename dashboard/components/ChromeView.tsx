@@ -18,29 +18,31 @@ export function ChromeView() {
     if (!el) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last = { width: 0, height: 0 };
-    const report = () => {
+    const report = (force = false) => {
       // Only a visible dashboard on a big screen decides the size – a phone opening the page doesn't.
       if (document.visibilityState !== "visible" || window.innerWidth < 900) return;
       const { width, height } = el.getBoundingClientRect();
       if (width < 50 || height < 50) return;
-      if (Math.abs(width - last.width) < 4 && Math.abs(height - last.height) < 4) return;
+      if (!force && Math.abs(width - last.width) < 4 && Math.abs(height - last.height) < 4) return;
       last = { width, height };
       void setSize({ width, height });
     };
-    const soon = () => {
+    const soon = (force = false) => {
       clearTimeout(timer);
-      timer = setTimeout(report, 300);
+      timer = setTimeout(() => report(force), 300);
     };
-    const observer = new ResizeObserver(soon);
+    // Coming back to this window claims the size again (another screen may have reported meanwhile).
+    const reclaim = () => soon(true);
+    const observer = new ResizeObserver(() => soon());
     observer.observe(el);
-    window.addEventListener("focus", soon);
-    document.addEventListener("visibilitychange", soon);
-    soon();
+    window.addEventListener("focus", reclaim);
+    document.addEventListener("visibilitychange", reclaim);
+    soon(true);
     return () => {
       clearTimeout(timer);
       observer.disconnect();
-      window.removeEventListener("focus", soon);
-      document.removeEventListener("visibilitychange", soon);
+      window.removeEventListener("focus", reclaim);
+      document.removeEventListener("visibilitychange", reclaim);
     };
   }, [setSize]);
 
