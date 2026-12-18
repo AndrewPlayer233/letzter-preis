@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { Group, Panel as Pane, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Chat } from "./Chat";
 import { ChromeView } from "./ChromeView";
@@ -35,6 +36,12 @@ export function Workspace() {
   const main = useDefaultLayout({ id: "lp-main", storage });
   const right = useDefaultLayout({ id: "lp-right", storage });
   const top = useDefaultLayout({ id: "lp-top", storage });
+
+  // Built only in the browser: the pre-rendered page cannot know the saved sizes, and
+  // React keeps a pre-rendered panel size forever – the panels would ignore dragging.
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  if (!mounted) return <div className="min-h-0 flex-1" />;
 
   return (
     <Group orientation="horizontal" className="min-h-0 flex-1 p-4" {...main}>
