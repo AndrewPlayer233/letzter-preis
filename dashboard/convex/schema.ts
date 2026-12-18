@@ -99,6 +99,9 @@ export default defineSchema({
     // Live game: a person plays the seller on their phone.
     kind: v.optional(v.union(v.literal("ai"), v.literal("human"), v.literal("real"))),
     url: v.optional(v.string()),
+    // Real mode: the next message waits here for the presenter's "Senden"; where the chat lives.
+    pendingText: v.optional(v.union(v.string(), v.null())),
+    conversationUrl: v.optional(v.union(v.string(), v.null())),
     playerToken: v.optional(v.string()), // only the player's phone knows it
     secretMin: v.optional(v.number()), // the player's floor – never shown to the agent or the screen
     persona: v.optional(v.string()),

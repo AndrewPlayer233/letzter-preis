@@ -315,9 +315,9 @@ export const takeReply = mutation({
   },
 });
 
-// ---- Real mode: drafts for real sellers, sent only after the presenter's click ----
+// ---- Real mode: every message to a real seller is a draft until the presenter clicks "Senden" ----
 
-export const createDraft = mutation({
+export const startReal = mutation({
   args: {
     secret: v.string(),
     taskId: v.id("tasks"),
@@ -325,55 +325,90 @@ export const createDraft = mutation({
     title: v.string(),
     url: v.string(),
     askingPrice: v.union(v.number(), v.null()),
-    offer: v.union(v.number(), v.null()),
-    text: v.string(),
   },
-  handler: async (ctx, { secret, taskId, adId, title, url, askingPrice, offer, text }) => {
+  handler: async (ctx, { secret, taskId, ...fields }) => {
     checkSecret(secret);
     if (!(await ctx.db.get(taskId))) return null;
     return await ctx.db.insert("negotiations", {
       taskId,
-      adId,
-      title,
-      url,
+      ...fields,
       sellerName: "Echter Verkäufer",
       kind: "real",
-      status: "draft",
-      askingPrice,
-      lastOffer: offer,
-      sellerAsk: askingPrice,
+      status: "running",
+      lastOffer: null,
+      sellerAsk: fields.askingPrice,
       dealPrice: null,
       walkReason: null,
-      lines: [{ role: "buyer", text }],
+      lines: [],
+      pendingText: null,
+      conversationUrl: null,
     });
   },
 });
 
-/** Drafts the presenter approved – the agent sends exactly these, nothing else. */
-export const approvedDrafts = query({
-  args: { secret: v.string() },
-  handler: async (ctx, { secret }) => {
+/** The agent's next message, waiting for the presenter. */
+export const proposeMessage = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string(), offer: v.union(v.number(), v.null()) },
+  handler: async (ctx, { secret, negotiationId, text, offer }) => {
     checkSecret(secret);
-    const settings = await ctx.db.query("settings").first();
-    if (settings?.mode !== "real" || !settings.realConfirmed) return [];
-    const rows = await ctx.db.query("negotiations").collect();
-    return rows
-      .filter((n) => n.kind === "real" && n.status === "approved" && n.url)
-      .map((n) => ({ _id: n._id, url: n.url as string, text: n.lines[0]?.text ?? "", title: n.title }));
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.kind !== "real") return;
+    await ctx.db.patch(negotiationId, { status: "draft", pendingText: text, ...(offer !== null ? { lastOffer: offer } : {}) });
   },
 });
 
+/** "draft" (still waiting), "approved" (send it), "discarded", or "gone". */
+export const draftState = query({
+  args: { secret: v.string(), negotiationId: v.id("negotiations") },
+  handler: async (ctx, { secret, negotiationId }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n) return "gone" as const;
+    const settings = await ctx.db.query("settings").first();
+    if (settings?.mode !== "real" || !settings.realConfirmed) return "gone" as const;
+    return n.status === "approved" ? ("approved" as const) : n.status === "discarded" ? ("discarded" as const) : ("draft" as const);
+  },
+});
+
+/** After sending: the message joins the chat, the agent waits for the seller. */
 export const markSent = mutation({
   args: {
     secret: v.string(),
     negotiationId: v.id("negotiations"),
-    status: v.union(v.literal("sent"), v.literal("failed")),
+    ok: v.boolean(),
     note: v.union(v.string(), v.null()),
+    conversationUrl: v.union(v.string(), v.null()),
   },
-  handler: async (ctx, { secret, negotiationId, status, note }) => {
+  handler: async (ctx, { secret, negotiationId, ok, note, conversationUrl }) => {
     checkSecret(secret);
     const n = await ctx.db.get(negotiationId);
-    if (!n || n.status !== "approved") return;
-    await ctx.db.patch(negotiationId, { status, walkReason: note });
+    if (!n || n.status !== "approved" || !n.pendingText) return;
+    if (!ok) return void (await ctx.db.patch(negotiationId, { status: "failed", walkReason: note }));
+    await ctx.db.patch(negotiationId, {
+      status: "running",
+      lines: [...n.lines, { role: "buyer", text: n.pendingText }],
+      pendingText: null,
+      walkReason: note,
+      ...(conversationUrl ? { conversationUrl } : {}),
+    });
+  },
+});
+
+export const sellerSaid = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string(), price: v.union(v.number(), v.null()) },
+  handler: async (ctx, { secret, negotiationId, text, price }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n) return;
+    await ctx.db.patch(negotiationId, { lines: [...n.lines, { role: "seller", text }], ...(price !== null ? { sellerAsk: price } : {}) });
+  },
+});
+
+export const conversationOf = query({
+  args: { secret: v.string(), negotiationId: v.id("negotiations") },
+  handler: async (ctx, { secret, negotiationId }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    return n ? { url: n.conversationUrl ?? null, listingUrl: n.url ?? null, lines: n.lines } : null;
   },
 });

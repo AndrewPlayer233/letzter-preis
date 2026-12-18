@@ -59,7 +59,7 @@ export const negotiations = query({
     if (!task) return [];
     const rows = await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
     // The screen never shows a player's floor, role hint or phone token.
-    return rows.map(({ playerToken: _t, secretMin: _m, persona: _p, pendingReply: _r, ...visible }) => visible);
+    return rows.map(({ playerToken: _t, secretMin: _m, persona: _p, pendingReply: _r, conversationUrl: _c, ...visible }) => visible);
   },
 });
 
@@ -127,7 +127,7 @@ export const approveSend = mutation({
     const settings = await ctx.db.query("settings").first();
     if (settings?.mode !== "real" || !settings.realConfirmed) throw new Error("Nur im bestätigten Echt-Modus.");
     const n = await ctx.db.get(negotiationId);
-    if (!n || n.kind !== "real" || n.status !== "draft") return;
+    if (!n || n.kind !== "real" || n.status !== "draft" || !n.pendingText) return;
     await ctx.db.patch(negotiationId, { status: "approved" });
   },
 });
@@ -138,6 +138,6 @@ export const discardDraft = mutation({
     requirePresenter(key);
     const n = await ctx.db.get(negotiationId);
     if (!n || n.kind !== "real" || n.status !== "draft") return;
-    await ctx.db.patch(negotiationId, { status: "discarded" });
+    await ctx.db.patch(negotiationId, { status: "discarded", pendingText: null, walkReason: "Von dir verworfen – der Agent schreibt hier nicht weiter." });
   },
 });

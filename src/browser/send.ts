@@ -5,7 +5,7 @@
 import type { Page, Response } from "playwright-core";
 import { sendWindow } from "./chrome.ts";
 
-export type SendResult = { ok: boolean; note: string };
+export type SendResult = { ok: boolean; note: string; conversationUrl?: string | null };
 
 const OPEN_FORM = /anfrage senden|nachricht schreiben|verkäufer kontaktieren|kontakt/i;
 const SEND = /^(nachricht senden|senden|anfrage senden|abschicken)$/i;
@@ -65,7 +65,10 @@ export async function sendApprovedMessage(page: Page, url: string, text: string)
 
   const confirmed = DONE.test(await page.locator("body").innerText().catch(() => ""));
   const accepted = posted !== null && (posted as Response).ok();
-  if (confirmed || accepted) return { ok: true, note: confirmed ? "willhaben hat das Senden bestätigt." : "willhaben hat die Nachricht angenommen." };
+  if (confirmed || accepted) {
+    // After sending, willhaben usually shows the chat – later answers are read there.
+    return { ok: true, note: confirmed ? "willhaben hat das Senden bestätigt." : "willhaben hat die Nachricht angenommen.", conversationUrl: page.url() };
+  }
   if (await visibleLogin(page)) return { ok: false, note: "willhaben will einen Login – nichts gesendet. Bitte selbst einloggen." };
   return { ok: false, note: "Keine Bestätigung von willhaben – bitte im Agenten-Chrome nachsehen." };
 }

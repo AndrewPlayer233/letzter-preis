@@ -18,7 +18,7 @@ const STATUS: Record<Negotiation["status"], { label: string; style: string }> = 
   walked: { label: "ausgestiegen", style: "bg-canvas text-muted" },
   scam: { label: "Scam erkannt", style: "bg-rose-50 text-rose-700 ring-1 ring-rose-200" },
   skipped: { label: "übersprungen", style: "bg-canvas text-muted" },
-  draft: { label: "Entwurf – wartet auf dich", style: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
+  draft: { label: "Entwurf – wartet auf deinen Klick", style: "bg-amber-50 text-amber-700 ring-1 ring-amber-200" },
   approved: { label: "wird gesendet …", style: "bg-brand-soft text-brand" },
   sent: { label: "gesendet ✓", style: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
   failed: { label: "nicht gesendet", style: "bg-rose-50 text-rose-700 ring-1 ring-rose-200" },
@@ -34,8 +34,22 @@ function RealActions({ n }: { n: Negotiation }) {
   if (n.status !== "draft") {
     return n.walkReason ? <p className="px-3 pb-2 text-[11px] text-muted">{n.walkReason}</p> : null;
   }
-  if (!isPresenter) return <p className="px-3 pb-2 text-[11px] text-muted">Wartet auf die Freigabe des Vorführers.</p>;
+  const draft = n.pendingText ? (
+    <div className="mx-3 mb-2 rounded-xl border border-dashed border-amber-300 bg-amber-50 px-3 py-2">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-amber-700">Entwurf – noch nicht gesendet</p>
+      <p className="mt-0.5 whitespace-pre-wrap text-[13px] leading-snug">{n.pendingText}</p>
+    </div>
+  ) : null;
+  if (!isPresenter)
+    return (
+      <>
+        {draft}
+        <p className="px-3 pb-2 text-[11px] text-muted">Wartet auf die Freigabe des Vorführers.</p>
+      </>
+    );
   return (
+    <>
+    {draft}
     <div className="flex gap-2 border-t border-line px-3 py-2">
       <button onClick={() => setAsking(true)} className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white">
         Senden
@@ -61,6 +75,7 @@ function RealActions({ n }: { n: Negotiation }) {
         />
       )}
     </div>
+    </>
   );
 }
 

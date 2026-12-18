@@ -11,9 +11,8 @@ import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import type { TextModel } from "../model.ts";
 import { negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks } from "./negotiate.ts";
-import { openingOfferCents } from "../policy.ts";
-import { buildBuyerPrompt, phraseGuarded } from "../phrase.ts";
 import { sendApprovedMessage } from "../browser/send.ts";
+import { readSellerReply } from "../browser/inbox.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 import { generalQuery, mainQuery } from "../willhaben/query.ts";
 
@@ -313,67 +312,147 @@ async function openGame(task: Task, read: readonly (Candidate & { skip: string |
   );
 }
 
-/** Mode "Echt": first messages for the best real listings – drafts only, until you click "Senden". */
-async function draftForRealSellers(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
+// Chrome is used by one real-mode step at a time (sending or reading a chat).
+let chromeQueue: Promise<unknown> = Promise.resolve();
+function withChrome<T>(label: string, job: () => Promise<T>): Promise<T> {
+  const run = chromeQueue.then(async () => {
+    caption = label;
+    const stop = streamFrames(page, sendFrame);
+    try {
+      return await job();
+    } finally {
+      stop();
+      caption = "";
+    }
+  });
+  chromeQueue = run.catch(() => {});
+  return run;
+}
+
+class Discarded extends Error {}
+class SendFailed extends Error {}
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const REPLY_POLL_MS = 60_000;
+const INBOX_URL = "https://www.willhaben.at/iad/myprofile/chat";
+const REPLY_WAIT_MS = 60 * 60_000; // a real seller may take a while
+const APPROVAL_WAIT_MS = 60 * 60_000;
+
+/** One message to a real seller: draft → your "Senden" → the agent sends it. */
+async function sendWithApproval(id: string, title: string, url: string, text: string, offer: number | null) {
+  await client.mutation(api.agent.proposeMessage, { secret, negotiationId: id, text, offer });
+  const until = Date.now() + APPROVAL_WAIT_MS;
+  for (;;) {
+    const state = (await client.query(api.agent.draftState, { secret, negotiationId: id }).catch(() => "draft")) as string;
+    if (state === "gone") throw new Gone();
+    if (state === "discarded") throw new Discarded();
+    if (state === "approved") break;
+    if (Date.now() > until) throw new Discarded();
+    await pause(2_000);
+  }
+  const conv = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as { url: string | null } | null;
+  const target = conv?.url ?? url; // answers go into the chat once there is one
+  console.log(`  Echt: sende freigegebene Nachricht („${title}“)`);
+  const result = await withChrome(`Sendet deine freigegebene Nachricht: ${title}`, () => sendApprovedMessage(page, target, text)).catch(
+    (err) => ({ ok: false, note: `Fehler beim Senden – nichts bestätigt (${err instanceof Error ? err.message : "unbekannt"}).`, conversationUrl: null }),
+  );
+  console.log(`  Echt: ${result.ok ? "gesendet" : "nicht gesendet"} – ${result.note}`);
+  await client.mutation(api.agent.markSent, {
+    secret,
+    negotiationId: id,
+    ok: result.ok,
+    note: result.note,
+    conversationUrl: result.ok && result.conversationUrl && result.conversationUrl !== url ? result.conversationUrl : null,
+  });
+  if (!result.ok) throw new SendFailed();
+}
+
+/** Mode "Echt": the agent negotiates with real sellers until a deal – every message after your click. */
+async function negotiateReal(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
   const open = read.filter((l) => !l.skip && l.price !== null);
   const picks = pickForReading(open, task.budget, 3);
   const market = median(open.map((l) => l.price as number));
-  const budgetCents = (task.budget ?? market) * 100;
-  let drafted = 0;
-  for (const p of picks) {
-    const askingCents = (p.price as number) * 100;
-    const offer = openingOfferCents({ askingCents, marketCents: market * 100, budgetCents, targetCents: null });
-    if (offer === null) continue; // too far above the budget – no lowball message to a real person
-    const prompt = buildBuyerPrompt(
-      { type: "offer", cents: offer, citeMarketCents: null, competitorCents: null, facts: ["Abholung oder PayLivery."] },
-      { discloseAssistant: true, sellerText: "", listingTitle: p.title, askingCents },
-    );
-    const text = await phraseGuarded({ model: textModel, prompt, budgetCents, allowedCents: [askingCents, offer] });
-    await client.mutation(api.agent.createDraft, {
-      secret,
-      taskId: task._id,
-      adId: p.adId,
-      title: p.title,
-      url: p.url,
-      askingPrice: p.price,
-      offer: Math.round(offer / 100),
-      text,
-    });
-    drafted++;
-  }
+  const budget = task.budget ?? market;
   await say(
-    drafted
-      ? `Ich habe ${drafted} Nachrichten an echte Verkäufer vorbereitet. Nichts ist gesendet – prüf jeden Entwurf und klick nur bei dem auf „Senden“, das du wirklich kaufen willst.`
-      : "Für echte Verkäufer habe ich gerade kein passendes Angebot in deinem Rahmen gefunden – deshalb schreibe ich niemandem.",
+    picks.length
+      ? `Ich schreibe ${picks.length} echten Verkäufern – aber jede einzelne Nachricht erst, wenn du in ihrer Kachel auf „Senden“ klickst. Danach lese ich ihre Antworten im willhaben-Chat und schlage dir die nächste Nachricht vor, bis zum Deal.`
+      : "Für echte Verkäufer habe ich gerade kein passendes Inserat gefunden – deshalb schreibe ich niemandem.",
     task._id,
   );
-}
-
-// Approved messages are sent one at a time, each exactly once.
-const sending = new Set<string>();
-let sendQueue: Promise<void> = Promise.resolve();
-client.onUpdate(api.agent.approvedDrafts, { secret }, (rows: { _id: string; url: string; text: string; title: string }[] | null) => {
-  for (const d of rows ?? []) {
-    if (sending.has(d._id)) continue;
-    sending.add(d._id);
-    sendQueue = sendQueue.then(async () => {
-      console.log(`  Echt: sende freigegebene Nachricht an „${d.title}“`);
-      caption = `Sendet deine freigegebene Nachricht: ${d.title}`;
-      const stop = streamFrames(page, sendFrame);
-      let result: { ok: boolean; note: string };
+  for (const p of picks) {
+    void (async () => {
+      const id = (await client.mutation(api.agent.startReal, {
+        secret,
+        taskId: task._id,
+        adId: p.adId,
+        title: p.title,
+        url: p.url,
+        askingPrice: p.price,
+      })) as string | null;
+      if (!id) return;
       try {
-        result = await sendApprovedMessage(page, d.url, d.text);
+        await negotiateWithHuman({
+          listing: { adId: p.adId, title: p.title, askingPrice: p.price as number },
+          budget,
+          marketPrice: market,
+          buyerModel: textModel,
+          hooks: {
+            buyerSays: (text, offer) => sendWithApproval(id, p.title, p.url, text, offer),
+            nextReply: async () => {
+              const until = Date.now() + REPLY_WAIT_MS;
+              while (Date.now() < until) {
+                await pause(REPLY_POLL_MS);
+                const conv = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as {
+                  url: string | null;
+                  lines: { role: "buyer" | "seller"; text: string }[];
+                } | null;
+                if (!conv) throw new Gone();
+                // The chat of this listing if willhaben showed one after sending, else the inbox overview.
+                const where = conv.url ?? INBOX_URL;
+                const reply = await withChrome(`Liest den willhaben-Chat: ${p.title}`, () =>
+                  readSellerReply(page, model, { url: where, title: p.title, known: conv.lines }),
+                ).catch(() => null);
+                if (reply) {
+                  await client.mutation(api.agent.sellerSaid, { secret, negotiationId: id, text: reply.text, price: reply.price });
+                  return reply;
+                }
+              }
+              return null;
+            },
+            finish: async (o) => {
+              // The last word (yes to the deal, or a polite goodbye) also goes out only after your click.
+              const last = o.lines.at(-1);
+              const conv = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as {
+                lines: { role: "buyer" | "seller"; text: string }[];
+              } | null;
+              if (!conv) return;
+              const alreadySent = conv.lines.some((l) => l.role === "buyer" && l.text === last?.text);
+              if (last?.role === "buyer" && !alreadySent && o.walkReason !== "Keine Antwort vom Verkäufer") {
+                await sendWithApproval(id, p.title, p.url, last.text, o.dealPrice);
+              }
+              const after = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as {
+                lines: { role: "buyer" | "seller"; text: string }[];
+              } | null;
+              await client.mutation(api.agent.finishNegotiation, {
+                secret,
+                negotiationId: id,
+                status: o.status,
+                dealPrice: o.dealPrice,
+                walkReason: o.walkReason,
+                lines: after?.lines ?? conv.lines,
+              });
+              if (o.status === "deal") await say(`Deal mit dem echten Verkäufer von „${p.title}“: ${o.dealPrice} €. Jetzt nur noch Abholung ausmachen – im willhaben-Chat.`, task._id);
+            },
+            ask: (question) => askHost(id, `Echter Verkäufer („${p.title}“): ${question}`),
+          },
+        });
       } catch (err) {
-        result = { ok: false, note: `Fehler beim Senden – nichts bestätigt (${err instanceof Error ? err.message : "unbekannt"}).` };
-      } finally {
-        stop();
-        caption = "";
+        if (!(err instanceof Gone || err instanceof Discarded || err instanceof SendFailed)) {
+          console.error(`  Echt-Verhandlung „${p.title}“ abgebrochen:`, err instanceof Error ? err.message : err);
+        }
       }
-      console.log(`  Echt: ${result.ok ? "gesendet" : "nicht gesendet"} – ${result.note}`);
-      await client.mutation(api.agent.markSent, { secret, negotiationId: d._id, status: result.ok ? "sent" : "failed", note: result.note }).catch(() => {});
-    });
+    })();
   }
-});
+}
 
 type Waiting = { _id: string; adId: string; title: string; sellerName: string; askingPrice: number | null; budget: number | null; market: number };
 const playing = new Set<string>();
@@ -467,7 +546,7 @@ async function run(raw: Task) {
       if (mode === "game") {
         await openGame(task, read); // stays open: people join over time
       } else if (mode === "real") {
-        await draftForRealSellers(task, read);
+        await negotiateReal(task, read); // runs on in the background: real sellers answer over time
         await update(task._id, { status: "done", phase: "" });
       } else {
         if (mode === "ai") await negotiate(task, read);
