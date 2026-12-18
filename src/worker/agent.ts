@@ -3,6 +3,7 @@
 //   npm run agent              (Chrome hidden)
 //   npm run agent -- --sichtbar (Chrome window visible, e.g. to accept cookies once)
 import { ConvexClient } from "convex/browser";
+import { leverageFrom } from "../leverage.ts";
 import { anyApi } from "convex/server";
 import { captureFrame, openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
 import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/viewport.ts";
@@ -304,7 +305,15 @@ async function openGame(task: Task, read: readonly (Candidate & { skip: string |
     taskId: task._id,
     roles: picks.map((p) => {
       const shown = p as unknown as { imageUrl: string | null; location: string };
-      return { adId: p.adId, title: p.title, imageUrl: shown.imageUrl ?? null, askingPrice: p.price as number, location: shown.location ?? "", market };
+      return {
+        adId: p.adId,
+        title: p.title,
+        imageUrl: shown.imageUrl ?? null,
+        askingPrice: p.price as number,
+        location: shown.location ?? "",
+        market,
+        leverage: leverageFrom(p.steckbrief),
+      };
     }),
   });
   await update(task._id, { phase: "Live-Spiel: wartet auf Verkäufer per QR-Code" });
@@ -449,7 +458,16 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
   }
 }
 
-type Waiting = { _id: string; adId: string; title: string; sellerName: string; askingPrice: number | null; budget: number | null; market: number };
+type Waiting = {
+  _id: string;
+  adId: string;
+  title: string;
+  sellerName: string;
+  askingPrice: number | null;
+  budget: number | null;
+  market: number;
+  leverage?: string[];
+};
 const playing = new Set<string>();
 
 /** One person joined: negotiate with them, live on their phone and on the big screen. */
@@ -459,7 +477,7 @@ async function playWithHuman(n: Waiting) {
   console.log(`  Live-Spiel: ${n.sellerName} verkauft „${n.title}“`);
   try {
     const outcome = await negotiateWithHuman({
-      listing: { adId: n.adId, title: n.title, askingPrice: asking },
+      listing: { adId: n.adId, title: n.title, askingPrice: asking, leverage: n.leverage ?? [] },
       budget: n.budget ?? n.market, // without a budget, the market price is the limit
       marketPrice: n.market,
       buyerModel: textModel,

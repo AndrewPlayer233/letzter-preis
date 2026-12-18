@@ -19,6 +19,8 @@ export type ListingInput = {
   onlineLocked: boolean;
   /** ISO date the check runs on, so tests stay fixed. */
   now: string;
+  /** Real points from the description that speak for a lower price (see leverage.ts). */
+  leverage?: string[];
 };
 
 export type SkipReason = "defective" | "reserved" | "locked" | "wrong-product" | "scam-listing";

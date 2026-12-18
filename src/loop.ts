@@ -122,7 +122,13 @@ async function negotiateOne(input: {
       tacticsUsed,
       // Moved = lower than the seller's last price (or than the listing, for the first answer).
       sellerMoved: sellerAskCents === null || sellerAskCents < (previousAskCents ?? input.listing.priceCents),
+      leverageCount: input.listing.leverage?.length ?? 0,
     });
+    // A "condition" message argues with the next real point from the description.
+    if (move.type === "offer" && move.tactic === "condition") {
+      const point = input.listing.leverage?.[tacticsUsed.filter((t) => t === "condition").length];
+      if (point) move.argument = point;
+    }
 
     if (move.type === "offer") {
       offersSent += 1;

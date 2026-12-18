@@ -223,3 +223,37 @@ describe("never promises that you pick the item up – you did not decide that",
     }
   });
 });
+
+import { leverageFrom } from "./leverage.ts";
+
+describe("arguments from the listing itself", () => {
+  const steck = { variant: "", condition: "", flaws: [] as string[], included: [] as string[], receipt: "unklar" as const, questions: [], verdict: "ok" as const, rejectReason: null, wishesMet: [] };
+  const firm: SellerHandle = { async respond() { return { message: "550.", askCents: 55_000, intent: "counter" }; } };
+  const hintsOf = async (leverage: string[] | undefined) => {
+    const buyer = cooperativeBuyerModel();
+    await runNegotiations({
+      listings: [{ ...simListing("lv"), priceCents: 60_000, marketPriceCents: 55_000, ...(leverage ? { leverage } : {}) }],
+      sellers: [firm], budgetCents: 48_000, targetCents: null, buyerModel: buyer, user: { ask: async () => "weiter" }, notes: [],
+    });
+    return buyer.prompts
+      .map((p) => JSON.parse(p.slice(p.indexOf("{"))) as { tactic: string | null; tacticHint: string | null })
+      .filter((p) => p.tactic === "condition")
+      .map((p) => p.tacticHint ?? "");
+  };
+
+  it("takes real flaws and a missing receipt from the Steckbrief – nothing invented", () => {
+    assert.deepEqual(leverageFrom(undefined), []);
+    assert.deepEqual(leverageFrom({ ...steck, flaws: ["Kratzer am Gehäuse"], receipt: "nein" }), ["Kratzer am Gehäuse", "keine Rechnung mehr dabei"]);
+    assert.deepEqual(leverageFrom({ ...steck, receipt: "ja" }), []);
+  });
+
+  it("argues with each of those points in the negotiation", async () => {
+    const hints = await hintsOf(["Kratzer am Gehäuse", "keine Rechnung mehr dabei"]);
+    assert.ok(hints.some((h) => h.includes("Kratzer am Gehäuse")), hints.join(" | "));
+    assert.ok(hints.some((h) => h.includes("keine Rechnung mehr dabei")), hints.join(" | "));
+  });
+
+  it("without points from the listing it never argues with a flaw", async () => {
+    assert.deepEqual(await hintsOf(undefined), []);
+  });
+});

@@ -123,6 +123,8 @@ export default defineSchema({
     askingPrice: v.number(),
     location: v.string(),
     market: v.number(),
+    // Real points from the listing's description the buyer may argue with (flaws, no receipt).
+    leverage: v.optional(v.array(v.string())),
   }).index("by_task", ["taskId"]),
 
   // A question the agent asks you during a negotiation (e.g. a defect the seller mentioned).

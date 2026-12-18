@@ -21,6 +21,8 @@ export type BuyerMove =
       facts: string[];
       /** How this offer is argued (see tactics.ts). */
       tactic?: Tactic;
+      /** For tactic "condition": the point from the description this message argues with. */
+      argument?: string;
     }
   | { type: "accept"; cents: number }
   | { type: "ask"; topic: QuestionTopic; question: string }
@@ -100,6 +102,8 @@ export function decideBuyerMove(input: {
   tacticsUsed?: Tactic[];
   /** Did the seller lower the price since our last offer? Without that, we do not raise. */
   sellerMoved?: boolean;
+  /** How many real points from the description the agent can argue with. */
+  leverageCount?: number;
 }): BuyerMove {
   if (input.userTimedOut) return { type: "walk", reason: "timeout" };
   if (detectScam(input.sellerText)) return { type: "walk", reason: "scam" };
@@ -181,6 +185,7 @@ function offerMove(
     competitorCents: number | null;
     facts: string[];
     tacticsUsed?: Tactic[];
+    leverageCount?: number;
   },
   cap: number,
   phase: TacticPhase,
@@ -202,6 +207,7 @@ function offerMove(
       marketCents: input.marketCents,
       competitorCents: input.competitorCents,
       offerCents: capped,
+      leverageLeft: (input.leverageCount ?? 0) - (input.tacticsUsed ?? []).filter((t) => t === "condition").length,
     }),
   };
 }

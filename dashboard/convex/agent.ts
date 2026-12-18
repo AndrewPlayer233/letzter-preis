@@ -256,6 +256,7 @@ const role = v.object({
   askingPrice: v.number(),
   location: v.string(),
   market: v.number(),
+  leverage: v.optional(v.array(v.string())),
 });
 
 export const createRoles = mutation({
@@ -287,6 +288,7 @@ export const waitingHumans = query({
         askingPrice: n.askingPrice,
         budget: task.budget ?? null,
         market: roles.find((r) => r.adId === n.adId)?.market ?? n.askingPrice ?? 0,
+        leverage: roles.find((r) => r.adId === n.adId)?.leverage ?? [],
       }));
   },
 });

@@ -78,7 +78,9 @@ export function buildBuyerPrompt(move: BuyerMove, context: {
       citeMarketEuros,
       competitorEuros,
       tactic: move.tactic ?? null,
-      tacticHint: move.tactic ? tacticHint(move.tactic, { competitorEuros, marketEuros: citeMarketEuros }) : null,
+      tacticHint: move.tactic
+        ? tacticHint(move.tactic, { competitorEuros, marketEuros: citeMarketEuros, argument: move.argument ?? null })
+        : null,
     };
   }
   if (move.type === "accept") {

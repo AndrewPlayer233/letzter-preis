@@ -2,6 +2,7 @@
 // all of them at once. The negotiation itself is Grok Build's runNegotiations() – this file
 // only casts the sellers and reports every message live (hooks), without changing the rules.
 import type { ListingInput } from "../listing.ts";
+import { leverageFrom } from "../leverage.ts";
 import { acceptsInText, priceInText } from "./reply.ts";
 import { runNegotiations, type NegotiationResult, type SellerHandle, type UserChannel } from "../loop.ts";
 import type { TextModel } from "../model.ts";
@@ -105,6 +106,7 @@ function toListingInput(c: Candidate, marketPrice: number, today: string): Listi
     reserved: c.detail?.reserved ?? false,
     onlineLocked: false,
     now: today,
+    leverage: leverageFrom(c.steckbrief),
   };
 }
 
@@ -141,7 +143,7 @@ export async function negotiateWithAiSellers(input: {
     input.candidates.map(async (c, index) => {
       const secret = castSeller(index, listings[index].priceCents);
       const id = await input.hooks.start(c, secret.name);
-      const seller = createSeller({ secret, askingCents: listings[index].priceCents, model: germanSellerVoice(input.sellerModel) });
+      const seller = createSeller({ secret, askingCents: listings[index].priceCents, title: c.title, model: germanSellerVoice(input.sellerModel) });
 
       // Live: every buyer message and every seller answer shows up as it happens.
       const handle: SellerHandle = {
@@ -191,7 +193,7 @@ export type HumanHooks = {
  * same scam check as with the AI sellers (Grok Build's runNegotiations).
  */
 export async function negotiateWithHuman(input: {
-  listing: { adId: string; title: string; askingPrice: number };
+  listing: { adId: string; title: string; askingPrice: number; leverage?: string[] };
   budget: number;
   marketPrice: number;
   buyerModel: TextModel;
@@ -204,6 +206,7 @@ export async function negotiateWithHuman(input: {
     input.marketPrice,
     today,
   );
+  listing.leverage = input.listing.leverage ?? [];
   let currentAsk = listing.priceCents;
   const lines: Line[] = [];
   const handle: SellerHandle = {

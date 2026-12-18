@@ -21,6 +21,7 @@ export type Tactic =
   | "label" // name what the seller seems to feel, then hold
   | "conditional" // a small step only in exchange for one from the seller
   | "no_question" // a question that is easy to answer with "no" ("Wäre es abwegig …?")
+  | "condition" // a real point from the seller's own description (flaw, no receipt)
   | "final" // a clear last offer: precise number plus a non-monetary extra
   | "door_open"; // leaving politely, the door stays open
 
@@ -39,9 +40,13 @@ export function chooseTactic(input: {
   marketCents: number;
   competitorCents: number | null;
   offerCents: number;
+  /** Points from the description not argued yet. */
+  leverageLeft?: number;
 }): Tactic {
+  const leverage = input.leverageLeft ?? 0;
   if (input.phase === "final") return "final";
   if (input.phase === "open") {
+    if (leverage > 0) return "condition"; // the strongest opening: a fact from their own listing
     if (input.offerCents < input.askingCents * 0.75) return "empathy";
     return input.askingCents > input.marketCents * 1.03 ? "market" : "rapport";
   }
@@ -51,11 +56,17 @@ export function chooseTactic(input: {
     order = ["alternatives", ...order.filter((t) => t !== "alternatives")];
   }
   if (input.askingCents <= input.marketCents) order = order.filter((t) => t !== "market"); // never argue market on a cheap listing
-  return order.find((t) => !input.used.includes(t)) ?? order[input.used.length % order.length];
+  // Each real point from the description is argued once, early – right after the phase's key move.
+  if (leverage > 0 && input.phase !== "nudge") order = [order[0], "condition", ...order.slice(1)];
+  const pick = order.find((t) => (t === "condition" ? leverage > 0 : !input.used.includes(t)));
+  return pick ?? order[input.used.length % order.length];
 }
 
 /** German guidance for the wording model. Never a budget, never an invented fact. */
-export function tacticHint(t: Tactic, ctx: { competitorEuros: number | null; marketEuros: number | null }): string {
+export function tacticHint(
+  t: Tactic,
+  ctx: { competitorEuros: number | null; marketEuros: number | null; argument?: string | null },
+): string {
   switch (t) {
     case "rapport":
       return "Zeig echtes Interesse an genau diesem Artikel (ein Detail aus dem Titel) und nenne dann dein Angebot.";
@@ -85,6 +96,10 @@ export function tacticHint(t: Tactic, ctx: { competitorEuros: number | null; mar
       return "Geh einen kleinen Schritt hoch, aber nur gegen einen Schritt von ihm – z. B. „Ich gehe auf … €, wenn du mir auch ein Stück entgegenkommst.“";
     case "no_question":
       return "Stell eine Frage, auf die er leicht Nein sagen kann – z. B. „Wäre es völlig abwegig, wenn wir uns bei … € einigen?“ oder „Spricht etwas dagegen, wenn wir uns gleich auf … € einigen?“";
+    case "condition":
+      return ctx.argument
+        ? `Begründe dein Angebot sachlich und freundlich mit diesem Punkt aus seiner eigenen Beschreibung: „${ctx.argument}“ – nicht abwertend, nicht übertreiben, nichts dazuerfinden.`
+        : "Begründe dein Angebot freundlich mit dem Zustand, so wie er im Inserat beschrieben ist – nichts dazuerfinden.";
     case "final":
       return "Mach freundlich, aber klar dein letztes Angebot mit genau dieser Zahl: mehr geht nicht, dafür sagst du sofort zu.";
     case "door_open":
