@@ -52,3 +52,13 @@ describe("live game: the agent never takes the full price when the player names 
     assert.ok((outcome.dealPrice ?? 999) < 600, `deal ${outcome.dealPrice}`);
   });
 });
+
+describe("no false deals", () => {
+  it("'already sold' or 'sorry' is never a yes – a plain 'Sold!' still is", () => {
+    assert.equal(acceptsInText("Sorry, already sold"), false);
+    assert.equal(acceptsInText("Sold to someone else, sorry"), false);
+    assert.equal(acceptsInText("Leider schon verkauft"), false);
+    assert.equal(acceptsInText("Sold!"), true);
+    assert.equal(acceptsInText("Deal 🙂"), true);
+  });
+});
