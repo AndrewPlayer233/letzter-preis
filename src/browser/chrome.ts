@@ -38,6 +38,27 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
   return { context, page, blocked: () => blocked };
 }
 
+type Clip = { x: number; y: number; width: number; height: number };
+
+/**
+ * The part of the page worth showing: willhaben keeps its content in a column on the left
+ * (970 px) and leaves the right side empty for ads, so the picture is cut to that column.
+ */
+export async function contentClip(page: Page): Promise<Clip | undefined> {
+  const viewport = page.viewportSize();
+  if (!viewport) return undefined;
+  const box = await page
+    .evaluate(() => {
+      const el = document.querySelector("#skip-to-content");
+      const r = el?.getBoundingClientRect();
+      return r && r.width > 300 ? { x: r.left, width: r.width } : null;
+    })
+    .catch(() => null);
+  const x = Math.max(0, Math.round(box?.x ?? 0));
+  const width = Math.min(viewport.width - x, Math.round(box?.width ?? 970));
+  return { x, y: 0, width, height: viewport.height };
+}
+
 /** Sends a JPEG of the page every interval until stopped. */
 export function streamFrames(page: Page, onFrame: (dataUrl: string, url: string) => Promise<void>, everyMs = 1500) {
   let busy = false;
@@ -46,7 +67,8 @@ export function streamFrames(page: Page, onFrame: (dataUrl: string, url: string)
     if (busy || stopped || page.isClosed()) return;
     busy = true;
     try {
-      const jpeg = await page.screenshot({ type: "jpeg", quality: 50 });
+      const clip = page.url().includes("willhaben.at") ? await contentClip(page) : undefined;
+      const jpeg = await page.screenshot({ type: "jpeg", quality: 50, clip });
       await onFrame(`data:image/jpeg;base64,${jpeg.toString("base64")}`, page.url());
     } catch {
       // a frame can fail while the page navigates; the next one will come
