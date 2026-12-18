@@ -1,6 +1,7 @@
 // Public reads for the screen. Never return a task's budget here.
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { isPresenterKey, requirePresenter } from "./presenter";
 import { clearAll } from "./reset";
 
 export const current = query({
@@ -39,8 +40,9 @@ export const chromeSize = query({
 
 /** The dashboard reports how big the Chrome panel is (only the window in focus does). */
 export const setChromeSize = mutation({
-  args: { width: v.number(), height: v.number() },
+  args: { width: v.number(), height: v.number(), key: v.string() },
   handler: async (ctx, args) => {
+    requirePresenter(args.key); // only the presenter's screen shapes the agent's browser
     const width = Math.round(Math.min(4000, Math.max(80, args.width)));
     const height = Math.round(Math.min(4000, Math.max(80, args.height)));
     const row = await ctx.db.query("chromeSize").first();
@@ -63,8 +65,9 @@ export const negotiations = query({
 
 /** Your answer to the agent's question (once only). */
 export const answerQuestion = mutation({
-  args: { questionId: v.id("questions"), answer: v.union(v.literal("weiter"), v.literal("aussteigen")) },
-  handler: async (ctx, { questionId, answer }) => {
+  args: { questionId: v.id("questions"), answer: v.union(v.literal("weiter"), v.literal("aussteigen")), key: v.string() },
+  handler: async (ctx, { questionId, answer, key }) => {
+    requirePresenter(key);
     const q = await ctx.db.get(questionId);
     if (!q || q.answer !== null) return;
     await ctx.db.patch(questionId, { answer });
@@ -80,8 +83,13 @@ export const settings = query({
 });
 
 export const setMode = mutation({
-  args: { mode: v.union(v.literal("ai"), v.literal("game"), v.literal("real")), confirmReal: v.optional(v.boolean()) },
-  handler: async (ctx, { mode, confirmReal }) => {
+  args: {
+    mode: v.union(v.literal("ai"), v.literal("game"), v.literal("real")),
+    confirmReal: v.optional(v.boolean()),
+    key: v.string(),
+  },
+  handler: async (ctx, { mode, confirmReal, key }) => {
+    requirePresenter(key);
     const row = await ctx.db.query("settings").first();
     // The real mode needs a fresh "yes, I really want to buy" every time it is switched on.
     const stayingReal = mode === "real" && row?.mode === "real" && row.realConfirmed;
@@ -104,3 +112,9 @@ const WELCOME: Record<"ai" | "game" | "real", string> = {
   game: "Modus Live-Spiel: Sag mir, was du suchst. Dann können alle im Raum per QR-Code zu Verkäufern werden und gegen mich verhandeln – wer den höchsten Deal herausholt, gewinnt.",
   real: "Echt-Modus – only use this feature if you really want to buy something!!! Ich schreibe echten Verkäufern, aber jede Nachricht geht erst nach deinem Klick auf „Senden“ raus.",
 };
+
+/** Is this the presenter's key? (Decides only what the page shows; the server checks every call itself.) */
+export const presenterOk = query({
+  args: { key: v.string() },
+  handler: async (_ctx, { key }) => isPresenterKey(key),
+});

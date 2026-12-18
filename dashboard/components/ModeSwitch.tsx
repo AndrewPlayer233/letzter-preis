@@ -3,6 +3,8 @@
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
+import { usePresenter } from "@/lib/presenter";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 type Mode = "ai" | "game" | "real";
 
@@ -18,21 +20,48 @@ export const REAL_WARNING = "Only use this feature if you really want to buy som
 export function ModeSwitch() {
   const settings = useQuery(api.dashboard.settings);
   const setMode = useMutation(api.dashboard.setMode);
+  const { key, isPresenter } = usePresenter();
   const [asking, setAsking] = useState(false);
   const [sure, setSure] = useState(false);
+  const [pending, setPending] = useState<Mode | null>(null);
   const mode = settings?.mode ?? "ai";
 
+  // Viewers see which mode runs, but cannot switch.
+  if (!isPresenter) {
+    const label = MODES.find((m) => m.key === mode)?.label ?? "";
+    return (
+      <span className="flex items-center gap-2 text-xs font-semibold text-muted">
+        <span className={`rounded-lg px-2.5 py-1 ${mode === "real" ? "bg-rose-600 text-white" : "bg-canvas text-ink"}`}>{label}</span>
+        <span className="rounded-full bg-canvas px-2 py-1">👀 Zuschauer</span>
+      </span>
+    );
+  }
+
   const choose = (m: Mode) => {
-    if (m === "real" && !(mode === "real" && settings?.realConfirmed)) {
+    if (m === mode) return;
+    if (m === "real") {
       setSure(false);
       setAsking(true);
       return;
     }
-    void setMode({ mode: m });
+    setPending(m); // every switch empties the dashboard for everyone – ask first
   };
 
   return (
     <>
+      {pending && (
+        <ConfirmDialog
+          title={`Zu „${MODES.find((m) => m.key === pending)?.label}“ wechseln?`}
+          text="Das leert das Dashboard für alle. Wirklich?"
+          confirmLabel="Ja, wechseln"
+          onCancel={() => setPending(null)}
+          onConfirm={() => {
+            const next = pending;
+            setPending(null);
+            void setMode({ mode: next, key });
+          }}
+        />
+      )}
       <div role="tablist" aria-label="Modus" className="flex rounded-xl bg-canvas p-0.5">
         {MODES.map((m) => (
           <button
@@ -58,7 +87,7 @@ export function ModeSwitch() {
             <p className="mt-3 text-sm leading-relaxed text-ink/80">
               Im Echt-Modus schreibt der Agent <b>echten Menschen</b> auf willhaben. Jede Nachricht geht erst raus, wenn du
               sie im Dashboard mit „Senden“ freigibst. Nutze ihn nur, wenn du das Produkt wirklich kaufen willst – nicht zum
-              Ausprobieren.
+              Ausprobieren. Das Einschalten leert außerdem das Dashboard für alle.
             </p>
             <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="h-4 w-4 accent-rose-600" />
@@ -71,7 +100,7 @@ export function ModeSwitch() {
               <button
                 disabled={!sure}
                 onClick={async () => {
-                  await setMode({ mode: "real", confirmReal: true });
+                  await setMode({ mode: "real", confirmReal: true, key });
                   setAsking(false);
                 }}
                 className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"

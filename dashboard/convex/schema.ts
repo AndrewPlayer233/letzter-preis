@@ -18,6 +18,7 @@ export const steckbrief = v.object({
   questions: v.array(v.string()),
   verdict: v.union(v.literal("ok"), v.literal("reject")),
   rejectReason: v.union(v.string(), v.null()),
+  wishesMet: v.optional(v.array(v.string())),
 });
 
 export const checkState = v.union(v.literal("pending"), v.literal("done"), v.literal("failed"));
@@ -44,6 +45,8 @@ export default defineSchema({
     product: v.string(),
     query: v.string(),
     budget: v.optional(v.number()),
+    // Nice to have, not a must (e.g. "Controller dabei") – never part of the search words.
+    wishes: v.optional(v.array(v.string())),
     status: taskStatus,
     phase: v.string(),
   }).index("by_status", ["status"]),

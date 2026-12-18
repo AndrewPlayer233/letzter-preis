@@ -78,17 +78,30 @@ function median(values: number[]): number | null {
   return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
 }
 
+const GAME = /\b(spiele?|games?|videospiel)\b|\bfür\s+(die\s+)?(sony\s+)?(playstation|ps)\s*\d/i;
+const CONSOLE_WANTED = /\b(ps\d|playstation|xbox|switch|konsole|console|wii|gameboy)\b/i;
+
+/** "Spiel, keine Konsole" or "Zubehör, keine Konsole" – what the listing is instead of the main item. */
+const GEAR =
+  /\b(controller|dualsense|headset|halter|ladestation|hülle|huelle|skin|cover|faceplates?|fernbedienung|kamera|lenkrad|portal|vr2?|ständer|staender|tasche)\b/i;
+
+function notTheItem(title: string, query: string): string {
+  const what = CONSOLE_WANTED.test(query) ? "keine Konsole" : "nicht der gesuchte Artikel";
+  if (GEAR.test(title)) return `Zubehör, ${what}`; // a wheel "für PS5" is gear, not a game
+  return GAME.test(title) ? `Spiel, ${what}` : `Zubehör, ${what}`;
+}
+
 function skipFor(hit: RatableHit, query: string, grokSkip: SkipReason | null): string | null {
   const wantsPro = /\bpro\b/i.test(query);
   const wantsAccessory = ACCESSORY.test(query);
   if (grokSkip === "wrong-product") {
     const isPro = /\bpro\b/i.test(hit.title);
     if (isPro && !wantsPro) return "PS5 Pro statt PS5";
-    if (!isPro && !wantsAccessory) return SKIP_TEXT["wrong-product"];
+    if (!isPro && !wantsAccessory) return notTheItem(hit.title, query);
     return null;
   }
   if (grokSkip) return SKIP_TEXT[grokSkip];
-  if (!wantsAccessory && isAccessoryOnly(hit.title)) return SKIP_TEXT["wrong-product"];
+  if (!wantsAccessory && isAccessoryOnly(hit.title)) return notTheItem(hit.title, query);
   return null;
 }
 
@@ -166,6 +179,11 @@ export function rateHits(hits: readonly RatableHit[], query: string, today = new
     if (sb?.receipt === "ja") {
       score += 5;
       reasons.push("Rechnung/Garantie laut Text");
+    }
+    const met = sb?.wishesMet ?? [];
+    if (met.length > 0) {
+      score += Math.min(10, met.length * 5);
+      reasons.push(`Wunsch erfüllt: ${met.join(", ")}`);
     }
     const flaws = (sb?.flaws ?? []).filter((f) => !/nur optisch/i.test(f));
     if (flaws.length > 0) {

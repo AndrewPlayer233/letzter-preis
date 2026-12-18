@@ -14,6 +14,7 @@ import type * as dashboard from "../dashboard.js";
 import type * as game from "../game.js";
 import type * as grok from "../grok.js";
 import type * as mask from "../mask.js";
+import type * as presenter from "../presenter.js";
 import type * as reset from "../reset.js";
 
 import type {
@@ -29,6 +30,7 @@ declare const fullApi: ApiFromModules<{
   game: typeof game;
   grok: typeof grok;
   mask: typeof mask;
+  presenter: typeof presenter;
   reset: typeof reset;
 }>;
 

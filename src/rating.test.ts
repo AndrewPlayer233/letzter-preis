@@ -66,7 +66,7 @@ describe("safety rating from the search data", () => {
 
 describe("safety after reading the listing page", () => {
   const today = "2026-12-18";
-  const steck = { variant: "PS5", condition: "gut", flaws: [] as string[], included: [], receipt: "unklar" as const, questions: [], verdict: "ok" as const, rejectReason: null };
+  const steck = { variant: "PS5", condition: "gut", flaws: [] as string[], included: [], receipt: "unklar" as const, questions: [], verdict: "ok" as const, rejectReason: null, wishesMet: [] as string[] };
 
   it("a new account is risky, a long membership helps", () => {
     const fresh = rateHits([hit({ detail: { memberSince: "2026-12-01", activeAds: 1, description: "", reserved: false } })], "ps5", today)[0];
@@ -130,5 +130,22 @@ describe("what to read first", () => {
     const picked = pickForReading([...all, c(null)], 380, 20);
     assert.equal(picked.some((x) => x.skip), false);
     assert.equal(picked.at(-1)?.price, null);
+  });
+});
+
+describe("what a listing is instead of the main item", () => {
+  it("names games and accessories correctly", () => {
+    assert.equal(rateOne(hit({ title: "Spiele ps5" })).skip, "Spiel, keine Konsole");
+    assert.equal(rateOne(hit({ title: "FIFA 2015 - Videospiel für PlayStation 5" })).skip, "Spiel, keine Konsole");
+    assert.equal(rateOne(hit({ title: "Ps5 Controller AKTION" })).skip, "Zubehör, keine Konsole");
+    assert.equal(rateOne(hit({ title: "Logitech G29 Lenkrad für PS5" })).skip, "Zubehör, keine Konsole");
+    assert.equal(rateOne(hit({ title: "PS5 Kamera HD" })).skip, "Zubehör, keine Konsole");
+  });
+
+  it("a wish the listing fulfils is a plus, not a must", () => {
+    const steck = { variant: "PS5", condition: "gut", flaws: [], included: ["2 Controller"], receipt: "unklar" as const, questions: [], verdict: "ok" as const, rejectReason: null, wishesMet: ["Controller dabei"] };
+    const r = rateHits([hit({ steckbrief: steck })], "ps5", "2026-12-18")[0];
+    assert.equal(r.safety, 65);
+    assert.ok(r.reasons.includes("Wunsch erfüllt: Controller dabei"));
   });
 });

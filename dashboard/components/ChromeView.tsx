@@ -3,35 +3,37 @@
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useRef } from "react";
 import { api } from "@/convex/_generated/api";
+import { usePresenter } from "@/lib/presenter";
 
 /**
- * Live picture of the agent's own background Chrome. The panel reports its size, and the
- * agent shapes its browser window to match – so the page fills the panel without being cut.
+ * Live picture of the agent's own background Chrome. Only the presenter's screen reports
+ * its panel size (the agent shapes its window to match). Every other screen shows the
+ * whole picture scaled to fit – nothing is ever cut off.
  */
 export function ChromeView() {
   const frame = useQuery(api.dashboard.frame);
+  const task = useQuery(api.dashboard.current);
   const setSize = useMutation(api.dashboard.setChromeSize);
+  const { key, isPresenter } = usePresenter();
   const box = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const el = box.current;
-    if (!el) return;
+    if (!el || !isPresenter) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last = { width: 0, height: 0 };
     const report = (force = false) => {
-      // Only a visible dashboard on a big screen decides the size – a phone opening the page doesn't.
-      if (document.visibilityState !== "visible" || window.innerWidth < 900) return;
+      if (document.visibilityState !== "visible") return;
       const { width, height } = el.getBoundingClientRect();
       if (width < 50 || height < 50) return;
       if (!force && Math.abs(width - last.width) < 4 && Math.abs(height - last.height) < 4) return;
       last = { width, height };
-      void setSize({ width, height });
+      void setSize({ width, height, key }).catch(() => {});
     };
     const soon = (force = false) => {
       clearTimeout(timer);
       timer = setTimeout(() => report(force), 300);
     };
-    // Coming back to this window claims the size again (another screen may have reported meanwhile).
     const reclaim = () => soon(true);
     const observer = new ResizeObserver(() => soon());
     observer.observe(el);
@@ -44,33 +46,34 @@ export function ChromeView() {
       window.removeEventListener("focus", reclaim);
       document.removeEventListener("visibilitychange", reclaim);
     };
-  }, [setSize]);
+  }, [setSize, key, isPresenter]);
+
+  // The label only while the agent works – and above the picture, never on top of it.
+  const working = task?.status === "running" || task?.status === "queued";
+  const caption = working && frame?.caption ? frame.caption : null;
 
   return (
-    <div ref={box} className="relative min-h-0 flex-1 overflow-hidden rounded-b-2xl bg-white">
-      {frame ? (
-        <>
-          {/* Absolutely placed, so the picture can never push the panel bigger. */}
-          {/* eslint-disable-next-line @next/next/no-img-element -- live JPEG from Convex */}
-          <img
-            src={frame.image}
-            alt="Live-Bild vom Browser des Agenten"
-            className="absolute inset-0 h-full w-full object-cover object-top"
-          />
-          {frame.caption && (
-            <p className="absolute inset-x-3 bottom-3 rounded-lg bg-ink/80 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur">
-              {frame.caption}
-            </p>
-          )}
-        </>
-      ) : (
-        <div className="absolute inset-0 grid place-items-center p-6 text-center">
-          <div>
-            <p className="text-lg font-bold text-ink/70">Chrome</p>
-            <p className="mt-1 text-sm text-muted">Hier siehst du live, was der Agent im Browser macht.</p>
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-2xl">
+      {caption && (
+        <p className="flex items-center gap-2 border-b border-line bg-white px-3 py-1.5 text-xs font-semibold text-ink">
+          <span className="h-1.5 w-1.5 flex-none animate-pulse rounded-full bg-brand" />
+          <span className="truncate">{caption}</span>
+        </p>
       )}
+      <div ref={box} className="relative min-h-0 flex-1 bg-canvas">
+        {frame ? (
+          // Scaled to fit: on the presenter's screen it fills the panel exactly, elsewhere it is never cut.
+          // eslint-disable-next-line @next/next/no-img-element -- live JPEG from Convex
+          <img src={frame.image} alt="Live-Bild vom Browser des Agenten" className="absolute inset-0 h-full w-full object-contain" />
+        ) : (
+          <div className="absolute inset-0 grid place-items-center p-6 text-center">
+            <div>
+              <p className="text-lg font-bold text-ink/70">Chrome</p>
+              <p className="mt-1 text-sm text-muted">Hier siehst du live, was der Agent im Browser macht.</p>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

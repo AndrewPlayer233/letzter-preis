@@ -12,6 +12,7 @@ import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/deta
 import type { TextModel } from "../model.ts";
 import { negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks } from "./negotiate.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
+import { generalQuery, mainQuery } from "../willhaben/query.ts";
 
 try {
   process.loadEnvFile(".env");
@@ -25,7 +26,7 @@ if (!convexUrl || !secret) {
   process.exit(1);
 }
 
-type Task = { _id: string; product: string; query: string; budget?: number };
+type Task = { _id: string; product: string; query: string; budget?: number; wishes?: string[] };
 
 const READ_LIMIT = 10; // the cheapest candidates are read closely
 const READ_AT_ONCE = 4;
@@ -79,16 +80,38 @@ const textModel: TextModel = {
 const NEGOTIATE_WITH = 5;
 const ASK_TIMEOUT_MS = 120_000; // two minutes, then the agent leaves that seller
 
-async function search(task: Task): Promise<SearchHit[]> {
-  await page.goto(searchUrl(task.query), { waitUntil: "domcontentloaded", timeout: 25_000 });
+async function searchDirect(keyword: string): Promise<SearchHit[]> {
+  const res = await fetch(searchUrl(keyword), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
+  return parseSearch(nextDataFromHtml(await res.text()));
+}
+
+/** Searches in the visible Chrome (the picture on the dashboard). */
+async function searchInChrome(keyword: string): Promise<SearchHit[]> {
+  await page.goto(searchUrl(keyword), { waitUntil: "domcontentloaded", timeout: 25_000 });
   await page.waitForTimeout(1_000);
   try {
     return parseSearch(nextDataFromHtml(await page.content()));
   } catch {
     // The page did not carry the data – read the same address once directly.
-    const res = await fetch(searchUrl(task.query), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
-    return parseSearch(nextDataFromHtml(await res.text()));
+    return await searchDirect(keyword);
   }
+}
+
+const ENOUGH_HITS = 12;
+
+/**
+ * Only the main item goes into the search words. Too few hits (unusual wording)?
+ * Search the general word too and keep what matches the main item.
+ */
+async function search(main: string): Promise<SearchHit[]> {
+  let hits = (await searchInChrome(main)).filter((h) => isRelevant(h.title, main));
+  const general = generalQuery(main);
+  if (hits.length < ENOUGH_HITS && general !== main) {
+    const more = (await searchDirect(general).catch(() => [])).filter((h) => isRelevant(h.title, main));
+    const seen = new Set(hits.map((h) => h.adId));
+    hits = [...hits, ...more.filter((h) => !seen.has(h.adId))];
+  }
+  return hits;
 }
 
 type Rated = RatableHit & { url: string; skip: string | null };
@@ -121,7 +144,13 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
     try {
       const res = await fetch(detailUrlFor(h.url), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
       detail = parseDetail(nextDataFromHtml(await res.text()));
-      steckbrief = await readListing(model, { query: task.query, title: h.title, price: h.price, description: detail.description });
+      steckbrief = await readListing(model, {
+        query: task.query,
+        wishes: task.wishes,
+        title: h.title,
+        price: h.price,
+        description: detail.description,
+      });
     } catch (err) {
       console.error(`  konnte „${h.title}“ nicht lesen:`, err instanceof Error ? err.message : err);
     }
@@ -336,15 +365,17 @@ client.onUpdate(api.agent.waitingHumans, { secret }, (rows: Waiting[] | null) =>
 
 let running = false;
 
-async function run(task: Task) {
+async function run(raw: Task) {
   running = true;
   const started = Date.now();
+  // The job works with the main item only; wishes stay wishes (a plus, never a filter).
+  const task: Task = { ...raw, query: mainQuery(raw.query, raw.product) };
   caption = `Sucht auf willhaben nach „${task.query}“`;
-  console.log(`Auftrag: ${task.product} (Suche „${task.query}“)`);
+  console.log(`Auftrag: ${task.product} (Suche „${task.query}“${task.wishes?.length ? ` · Wünsche: ${task.wishes.join(", ")}` : ""})`);
   const stop = streamFrames(page, sendFrame);
   try {
     await update(task._id, { status: "running", phase: "sucht auf willhaben" });
-    const hits = (await search(task)).filter((h) => isRelevant(h.title, task.query));
+    const hits = await search(task.query);
     // Safety and sorting-out from the search data (rules by Grok Build, points in code).
     const ratings = new Map(rateHits(hits, task.query).map((r) => [r.adId, r]));
     const rated = hits.map((h) => {

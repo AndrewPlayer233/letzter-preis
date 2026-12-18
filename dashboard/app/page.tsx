@@ -1,9 +1,11 @@
 import { ModeSwitch, RealModeBanner } from "@/components/ModeSwitch";
 import { Status } from "@/components/Status";
 import { Workspace } from "@/components/Workspace";
+import { PresenterProvider } from "@/lib/presenter";
 
 export default function Home() {
   return (
+    <PresenterProvider>
     <div className="flex h-screen flex-col">
       <header className="flex items-center justify-between border-b border-line bg-white px-6 py-3">
         <div className="flex items-baseline gap-3">
@@ -21,5 +23,6 @@ export default function Home() {
 
       <Workspace />
     </div>
+    </PresenterProvider>
   );
 }
