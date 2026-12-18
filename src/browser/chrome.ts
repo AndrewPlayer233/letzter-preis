@@ -24,7 +24,7 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
   const context = await chromium.launchPersistentContext(opts.profileDir, {
     channel: "chrome",
     headless: !opts.visible,
-    viewport: { width: 1280, height: 860 },
+    viewport: { width: 1280, height: 1200 }, // tall, so the picture fills tall panels too
     locale: "de-AT",
   });
   let blocked = 0;
@@ -41,17 +41,23 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
 type Clip = { x: number; y: number; width: number; height: number };
 
 /**
- * The part of the page worth showing: willhaben keeps its content in a column on the left
- * (970 px) and leaves the right side empty for ads, so the picture is cut to that column.
+ * The part of the page worth showing. willhaben puts its hits in a column of about 670 px,
+ * with an often empty filter column on the left and ad space on the right – the picture
+ * is cut to the hit column (or to the whole content column on pages without one).
  */
 export async function contentClip(page: Page): Promise<Clip | undefined> {
   const viewport = page.viewportSize();
   if (!viewport) return undefined;
   const box = await page
     .evaluate(() => {
-      const el = document.querySelector("#skip-to-content");
-      const r = el?.getBoundingClientRect();
-      return r && r.width > 300 ? { x: r.left, width: r.width } : null;
+      const root = document.querySelector("#skip-to-content");
+      if (!root) return null;
+      for (const el of Array.from(root.querySelectorAll("div"))) {
+        const r = el.getBoundingClientRect();
+        if (r.width >= 500 && r.width <= 800 && r.left >= 150 && r.height > 800) return { x: r.left, width: r.width };
+      }
+      const r = root.getBoundingClientRect();
+      return r.width > 300 ? { x: r.left, width: r.width } : null;
     })
     .catch(() => null);
   const x = Math.max(0, Math.round(box?.x ?? 0));
