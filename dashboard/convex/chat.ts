@@ -13,7 +13,8 @@ Regeln:
 - Erfinde nie Inserate, Preise, Verkäufer oder Bewertungen. willhaben hat keine Verkäuferbewertungen.
 - Das Budget des Users ist geheim und erscheint auf einem Beamer: Schreib nie einen Geldbetrag, den der User genannt hat.
 - Nennt der User ein Produkt, das er kaufen will, starte SOFORT eine Suche – frag vorher nicht nach Variante, Zustand oder Abholung, das klärt der Agent später, wenn er die Inserate gelesen hat. Dann: startSearch=true, product (kurz, z. B. „PS5“), query (1–4 Wörter für die willhaben-Suche, z. B. „ps5“ oder „ps5 slim“), budget (Euro-Betrag aus seinen Worten, sonst null). reply bestätigt kurz, dass du auf willhaben suchst – ohne Betrag.
-- Fragen, Smalltalk oder Fragen zur laufenden Suche starten keine neue Suche: startSearch=false, product="", query="", budget=null.`;
+- Fragen, Smalltalk oder Fragen zur laufenden Suche starten keine neue Suche: startSearch=false, product="", query="", budget=null.
+- Will der User das Dashboard leeren oder neu anfangen (z. B. „leere das Dashboard“, „lösch alles“, „fang neu an“): reset=true, startSearch=false, reply z. B. „Erledigt – alles ist leer. Was suchst du?“. Sonst reset=false.`;
 
 const REPLY_SCHEMA = {
   type: "object",
@@ -23,12 +24,13 @@ const REPLY_SCHEMA = {
     product: { type: "string" },
     query: { type: "string" },
     budget: { type: ["number", "null"] },
+    reset: { type: "boolean" },
   },
-  required: ["reply", "startSearch", "product", "query", "budget"],
+  required: ["reply", "startSearch", "product", "query", "budget", "reset"],
   additionalProperties: false,
 };
 
-type Reply = { reply: string; startSearch: boolean; product: string; query: string; budget: number | null };
+type Reply = { reply: string; startSearch: boolean; product: string; query: string; budget: number | null; reset: boolean };
 
 /** Chat for the screen: amounts the user named stay hidden everywhere. */
 export const list = query({
@@ -65,11 +67,13 @@ export const send = mutation({
   },
 });
 
+const CLEARED = ["messages", "tasks", "listings", "frames"] as const;
+
 /** Fresh start: chat, jobs, hits and the browser picture. */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {
-    for (const table of ["messages", "tasks", "listings", "frames"] as const) {
+    for (const table of CLEARED) {
       for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
     }
   },
@@ -91,8 +95,15 @@ export const finish = internalMutation({
     replyId: v.id("messages"),
     text: v.string(),
     search: v.optional(v.object({ product: v.string(), query: v.string(), budget: v.optional(v.number()) })),
+    reset: v.optional(v.boolean()),
   },
-  handler: async (ctx, { replyId, text, search }) => {
+  handler: async (ctx, { replyId, text, search, reset }) => {
+    if (reset) {
+      // Asked in the chat: empty everything, only the confirmation stays.
+      for (const table of CLEARED) {
+        for (const row of await ctx.db.query(table).collect()) if (row._id !== replyId) await ctx.db.delete(row._id);
+      }
+    }
     await ctx.db.patch(replyId, { text, pending: false });
     if (!search) return;
     // A new job replaces any job that has not finished yet.
@@ -125,7 +136,12 @@ export const reply = internalAction({
         const budget = budgetFrom(parsed, userText);
         if (budget) search.budget = budget; // never an undefined field in Convex args
       }
-      await ctx.runMutation(internal.chat.finish, { replyId, text: parsed.reply.trim() || "Alles klar!", search });
+      await ctx.runMutation(internal.chat.finish, {
+        replyId,
+        text: parsed.reply.trim() || "Alles klar!",
+        search,
+        reset: parsed.reset === true && !search,
+      });
     } catch (err) {
       console.error("grok failed:", err instanceof Error ? err.message : err);
       await ctx.runMutation(internal.chat.finish, { replyId, text: "Grok antwortet gerade nicht – versuch es gleich nochmal." });
