@@ -10,10 +10,9 @@ import { spreadPoints } from "@/lib/geo";
 type Leaflet = typeof import("leaflet");
 
 const AUSTRIA: [number, number] = [47.6, 13.4];
-// A light, quiet base map that needs no account or key (CARTO "Positron" on OpenStreetMap data).
-const TILES = "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
-const ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>';
+// Austria's official base map in grey (basemap.at, open data, no key needed) – willhaben is Austrian too.
+const TILES = "https://mapsneu.wien.gv.at/basemap/bmapgrau/normal/google3857/{z}/{y}/{x}.png";
+const ATTRIBUTION = 'Grundkarte: <a href="https://basemap.at" target="_blank" rel="noreferrer">basemap.at</a>';
 
 const BRAND = "#4f46e5";
 
@@ -66,7 +65,7 @@ export function MapView() {
       const m = L.map(el, { zoomControl: false, attributionControl: true, worldCopyJump: false }).setView(AUSTRIA, 7);
       m.attributionControl.setPrefix(false);
       L.control.zoom({ position: "topright" }).addTo(m);
-      L.tileLayer(TILES, { subdomains: "abcd", maxZoom: 19, attribution: ATTRIBUTION }).addTo(m);
+      L.tileLayer(TILES, { maxZoom: 19, attribution: ATTRIBUTION }).addTo(m);
       leaflet.current = L;
       map.current = m;
       layer.current = L.layerGroup().addTo(m);
