@@ -11,6 +11,9 @@ import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import type { TextModel } from "../model.ts";
 import { negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks } from "./negotiate.ts";
+import { openingOfferCents } from "../policy.ts";
+import { buildBuyerPrompt, phraseGuarded } from "../phrase.ts";
+import { sendApprovedMessage } from "../browser/send.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 import { generalQuery, mainQuery } from "../willhaben/query.ts";
 
@@ -310,6 +313,68 @@ async function openGame(task: Task, read: readonly (Candidate & { skip: string |
   );
 }
 
+/** Mode "Echt": first messages for the best real listings – drafts only, until you click "Senden". */
+async function draftForRealSellers(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
+  const open = read.filter((l) => !l.skip && l.price !== null);
+  const picks = pickForReading(open, task.budget, 3);
+  const market = median(open.map((l) => l.price as number));
+  const budgetCents = (task.budget ?? market) * 100;
+  let drafted = 0;
+  for (const p of picks) {
+    const askingCents = (p.price as number) * 100;
+    const offer = openingOfferCents({ askingCents, marketCents: market * 100, budgetCents, targetCents: null });
+    if (offer === null) continue; // too far above the budget – no lowball message to a real person
+    const prompt = buildBuyerPrompt(
+      { type: "offer", cents: offer, citeMarketCents: null, competitorCents: null, facts: ["Abholung oder PayLivery."] },
+      { discloseAssistant: true, sellerText: "", listingTitle: p.title, askingCents },
+    );
+    const text = await phraseGuarded({ model: textModel, prompt, budgetCents, allowedCents: [askingCents, offer] });
+    await client.mutation(api.agent.createDraft, {
+      secret,
+      taskId: task._id,
+      adId: p.adId,
+      title: p.title,
+      url: p.url,
+      askingPrice: p.price,
+      offer: Math.round(offer / 100),
+      text,
+    });
+    drafted++;
+  }
+  await say(
+    drafted
+      ? `Ich habe ${drafted} Nachrichten an echte Verkäufer vorbereitet. Nichts ist gesendet – prüf jeden Entwurf und klick nur bei dem auf „Senden“, das du wirklich kaufen willst.`
+      : "Für echte Verkäufer habe ich gerade kein passendes Angebot in deinem Rahmen gefunden – deshalb schreibe ich niemandem.",
+    task._id,
+  );
+}
+
+// Approved messages are sent one at a time, each exactly once.
+const sending = new Set<string>();
+let sendQueue: Promise<void> = Promise.resolve();
+client.onUpdate(api.agent.approvedDrafts, { secret }, (rows: { _id: string; url: string; text: string; title: string }[] | null) => {
+  for (const d of rows ?? []) {
+    if (sending.has(d._id)) continue;
+    sending.add(d._id);
+    sendQueue = sendQueue.then(async () => {
+      console.log(`  Echt: sende freigegebene Nachricht an „${d.title}“`);
+      caption = `Sendet deine freigegebene Nachricht: ${d.title}`;
+      const stop = streamFrames(page, sendFrame);
+      let result: { ok: boolean; note: string };
+      try {
+        result = await sendApprovedMessage(page, d.url, d.text);
+      } catch (err) {
+        result = { ok: false, note: `Fehler beim Senden – nichts bestätigt (${err instanceof Error ? err.message : "unbekannt"}).` };
+      } finally {
+        stop();
+        caption = "";
+      }
+      console.log(`  Echt: ${result.ok ? "gesendet" : "nicht gesendet"} – ${result.note}`);
+      await client.mutation(api.agent.markSent, { secret, negotiationId: d._id, status: result.ok ? "sent" : "failed", note: result.note }).catch(() => {});
+    });
+  }
+});
+
 type Waiting = { _id: string; adId: string; title: string; sellerName: string; askingPrice: number | null; budget: number | null; market: number };
 const playing = new Set<string>();
 
@@ -401,6 +466,9 @@ async function run(raw: Task) {
       const mode = (await client.query(api.agent.mode, { secret }).catch(() => "ai")) as string;
       if (mode === "game") {
         await openGame(task, read); // stays open: people join over time
+      } else if (mode === "real") {
+        await draftForRealSellers(task, read);
+        await update(task._id, { status: "done", phase: "" });
       } else {
         if (mode === "ai") await negotiate(task, read);
         await update(task._id, { status: "done", phase: "" });

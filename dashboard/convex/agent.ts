@@ -314,3 +314,66 @@ export const takeReply = mutation({
     return n.pendingReply;
   },
 });
+
+// ---- Real mode: drafts for real sellers, sent only after the presenter's click ----
+
+export const createDraft = mutation({
+  args: {
+    secret: v.string(),
+    taskId: v.id("tasks"),
+    adId: v.string(),
+    title: v.string(),
+    url: v.string(),
+    askingPrice: v.union(v.number(), v.null()),
+    offer: v.union(v.number(), v.null()),
+    text: v.string(),
+  },
+  handler: async (ctx, { secret, taskId, adId, title, url, askingPrice, offer, text }) => {
+    checkSecret(secret);
+    if (!(await ctx.db.get(taskId))) return null;
+    return await ctx.db.insert("negotiations", {
+      taskId,
+      adId,
+      title,
+      url,
+      sellerName: "Echter Verkäufer",
+      kind: "real",
+      status: "draft",
+      askingPrice,
+      lastOffer: offer,
+      sellerAsk: askingPrice,
+      dealPrice: null,
+      walkReason: null,
+      lines: [{ role: "buyer", text }],
+    });
+  },
+});
+
+/** Drafts the presenter approved – the agent sends exactly these, nothing else. */
+export const approvedDrafts = query({
+  args: { secret: v.string() },
+  handler: async (ctx, { secret }) => {
+    checkSecret(secret);
+    const settings = await ctx.db.query("settings").first();
+    if (settings?.mode !== "real" || !settings.realConfirmed) return [];
+    const rows = await ctx.db.query("negotiations").collect();
+    return rows
+      .filter((n) => n.kind === "real" && n.status === "approved" && n.url)
+      .map((n) => ({ _id: n._id, url: n.url as string, text: n.lines[0]?.text ?? "", title: n.title }));
+  },
+});
+
+export const markSent = mutation({
+  args: {
+    secret: v.string(),
+    negotiationId: v.id("negotiations"),
+    status: v.union(v.literal("sent"), v.literal("failed")),
+    note: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, { secret, negotiationId, status, note }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.status !== "approved") return;
+    await ctx.db.patch(negotiationId, { status, walkReason: note });
+  },
+});

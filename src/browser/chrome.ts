@@ -8,10 +8,16 @@ export function isAllowedHost(host: string): boolean {
   return host === "willhaben.at" || host.endsWith(".willhaben.at");
 }
 
-/** True if the agent's browser may make this request. Nothing is ever posted. */
+/**
+ * Real mode only: opened for the few seconds it takes to send ONE message the presenter
+ * approved in the dashboard, then closed again. Closed by default.
+ */
+export const sendWindow = { open: false };
+
+/** True if the agent's browser may make this request. Nothing is posted unless one approved message is being sent. */
 export function mayRequest(method: string, url: string): boolean {
   if (url.startsWith("data:") || url.startsWith("blob:")) return true;
-  if (!READ_ONLY.has(method.toUpperCase())) return false;
+  if (!READ_ONLY.has(method.toUpperCase()) && !sendWindow.open) return false;
   try {
     return isAllowedHost(new URL(url).hostname);
   } catch {

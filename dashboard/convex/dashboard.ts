@@ -118,3 +118,26 @@ export const presenterOk = query({
   args: { key: v.string() },
   handler: async (_ctx, { key }) => isPresenterKey(key),
 });
+
+/** The presenter releases ONE drafted message to a real seller (real mode only). */
+export const approveSend = mutation({
+  args: { negotiationId: v.id("negotiations"), key: v.string() },
+  handler: async (ctx, { negotiationId, key }) => {
+    requirePresenter(key);
+    const settings = await ctx.db.query("settings").first();
+    if (settings?.mode !== "real" || !settings.realConfirmed) throw new Error("Nur im bestätigten Echt-Modus.");
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.kind !== "real" || n.status !== "draft") return;
+    await ctx.db.patch(negotiationId, { status: "approved" });
+  },
+});
+
+export const discardDraft = mutation({
+  args: { negotiationId: v.id("negotiations"), key: v.string() },
+  handler: async (ctx, { negotiationId, key }) => {
+    requirePresenter(key);
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.kind !== "real" || n.status !== "draft") return;
+    await ctx.db.patch(negotiationId, { status: "discarded" });
+  },
+});

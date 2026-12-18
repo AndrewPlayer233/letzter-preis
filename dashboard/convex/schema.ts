@@ -30,6 +30,12 @@ export const negotiationStatus = v.union(
   v.literal("walked"),
   v.literal("scam"),
   v.literal("skipped"),
+  // Real mode: a message to a real seller waits for the presenter's click on "Senden".
+  v.literal("draft"),
+  v.literal("approved"),
+  v.literal("sent"),
+  v.literal("failed"),
+  v.literal("discarded"),
 );
 
 export default defineSchema({
@@ -91,7 +97,8 @@ export default defineSchema({
     walkReason: v.union(v.string(), v.null()),
     lines: v.array(v.object({ role: v.union(v.literal("buyer"), v.literal("seller")), text: v.string() })),
     // Live game: a person plays the seller on their phone.
-    kind: v.optional(v.union(v.literal("ai"), v.literal("human"))),
+    kind: v.optional(v.union(v.literal("ai"), v.literal("human"), v.literal("real"))),
+    url: v.optional(v.string()),
     playerToken: v.optional(v.string()), // only the player's phone knows it
     secretMin: v.optional(v.number()), // the player's floor – never shown to the agent or the screen
     persona: v.optional(v.string()),
