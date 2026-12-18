@@ -6,7 +6,9 @@ import { ConvexClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { captureFrame, openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
 import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/viewport.ts";
-import { rateHits } from "../rating.ts";
+import { readListing, type JsonModel, type Steckbrief } from "../check.ts";
+import { rateHits, type RatableHit } from "../rating.ts";
+import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
@@ -23,6 +25,28 @@ if (!convexUrl || !secret) {
 
 type Task = { _id: string; product: string; query: string; budget?: number };
 
+const READ_LIMIT = 10; // the cheapest candidates are read closely
+const READ_AT_ONCE = 4;
+const SHOW_IN_CHROME = 4;
+const HEADERS = {
+  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36",
+  "accept-language": "de-AT,de;q=0.9",
+};
+
+/** Runs at most `limit` jobs at the same time, keeps the order of the results. */
+async function mapLimit<T, R>(items: readonly T[], limit: number, job: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      results[i] = await job(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return results;
+}
+
 const api = anyApi;
 const client = new ConvexClient(convexUrl);
 const visible = process.argv.includes("--sichtbar");
@@ -34,6 +58,14 @@ const sendFrame = (image: string, url: string) => client.mutation(api.agent.fram
 const update = (taskId: string, fields: { status?: string; phase?: string }) =>
   client.mutation(api.agent.update, { secret, taskId, ...fields });
 const say = (text: string) => client.mutation(api.agent.say, { secret, text });
+const patch = (taskId: string, patches: Record<string, unknown>[]) =>
+  client.mutation(api.agent.patchListings, { secret, taskId, patches });
+
+// Grok runs through Convex: the xAI key never has to be on this laptop.
+const model: JsonModel = {
+  completeJson: (system, user, schemaName, schema) =>
+    client.action(api.agent.grok, { secret, system, user, schemaName, schema, temperature: 0.2 }) as Promise<string>,
+};
 
 async function search(task: Task): Promise<SearchHit[]> {
   await page.goto(searchUrl(task.query), { waitUntil: "domcontentloaded", timeout: 25_000 });
@@ -42,9 +74,91 @@ async function search(task: Task): Promise<SearchHit[]> {
     return parseSearch(nextDataFromHtml(await page.content()));
   } catch {
     // The page did not carry the data – read the same address once directly.
-    const res = await fetch(searchUrl(task.query), { signal: AbortSignal.timeout(10_000) });
+    const res = await fetch(searchUrl(task.query), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
     return parseSearch(nextDataFromHtml(await res.text()));
   }
+}
+
+type Rated = RatableHit & { url: string; skip: string | null };
+
+/** Opens a few of the listings in the visible Chrome, so you can watch the agent read. */
+async function showInChrome(list: readonly Rated[]) {
+  for (const h of list) {
+    caption = `Liest: ${h.title}`;
+    try {
+      await page.goto(h.url, { waitUntil: "domcontentloaded", timeout: 20_000 });
+      await page.waitForTimeout(700);
+      await scrollSlowly(page, 4, 280, 650);
+    } catch {
+      // the next listing is shown anyway
+    }
+  }
+}
+
+/** Reads the cheapest candidates like a careful buyer, then rates everything again. */
+async function readClosely(task: Task, rated: readonly Rated[]) {
+  await update(task._id, { phase: "liest die Inserate genau" });
+  const toRead = rated
+    .filter((h) => !h.skip)
+    .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
+    .slice(0, READ_LIMIT);
+  await patch(task._id, toRead.map((h) => ({ adId: h.adId, checked: "pending" })));
+
+  const chrome = showInChrome(toRead.slice(0, SHOW_IN_CHROME));
+  const read = await mapLimit(toRead, READ_AT_ONCE, async (h) => {
+    let detail: ListingDetail | null = null;
+    let steckbrief: Steckbrief | null = null;
+    try {
+      const res = await fetch(detailUrlFor(h.url), { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
+      detail = parseDetail(nextDataFromHtml(await res.text()));
+      steckbrief = await readListing(model, { query: task.query, title: h.title, price: h.price, description: detail.description });
+    } catch (err) {
+      console.error(`  konnte „${h.title}“ nicht lesen:`, err instanceof Error ? err.message : err);
+    }
+    await patch(task._id, [
+      {
+        adId: h.adId,
+        checked: steckbrief ? "done" : "failed",
+        ...(detail ? { memberSince: detail.memberSince, activeAds: detail.activeAds } : {}),
+        ...(steckbrief ? { steckbrief } : {}),
+      },
+    ]).catch(() => {});
+    return { adId: h.adId, detail, steckbrief };
+  });
+  await chrome;
+
+  // Everything known now: rate all listings again (the market price too).
+  const byAd = new Map(read.map((r) => [r.adId, r]));
+  const enriched: RatableHit[] = rated.map((h) => {
+    const r = byAd.get(h.adId);
+    return {
+      ...h,
+      paylivery: h.paylivery || Boolean(r?.detail?.paylivery),
+      photoCount: Math.max(h.photoCount, r?.detail?.photoCount ?? 0),
+      ...(r?.detail ? { detail: r.detail } : {}),
+      ...(r?.steckbrief ? { steckbrief: r.steckbrief } : {}),
+    };
+  });
+  const ratings = rateHits(enriched, task.query);
+  await patch(
+    task._id,
+    ratings.map((r) => ({ adId: r.adId, safety: r.safety, safetyLabel: r.label, reasons: r.reasons, skip: r.skip })),
+  );
+
+  const before = new Set(rated.filter((h) => h.skip).map((h) => h.adId));
+  const titles = new Map(rated.map((h) => [h.adId, h.title]));
+  const newlyOut = ratings.filter((r) => r.skip && !before.has(r.adId));
+  const best = ratings.filter((r) => !r.skip).sort((a, b) => b.safety - a.safety)[0];
+  const okCount = read.filter((r) => r.steckbrief).length;
+  const out = newlyOut.length
+    ? `${newlyOut.length} sortiere ich zusätzlich aus: ${newlyOut
+        .slice(0, 3)
+        .map((r) => `„${titles.get(r.adId)}“ (${r.skip})`)
+        .join(", ")}.`
+    : "Keins musste ich zusätzlich aussortieren.";
+  await say(
+    `Ich habe ${okCount} Inserate genau gelesen. ${out}${best ? ` Am sichersten wirkt „${titles.get(best.adId)}“ (${best.safety}/100).` : ""}`,
+  );
 }
 
 let running = false;
@@ -68,13 +182,17 @@ async function run(task: Task) {
     const candidates = rated.filter((h) => !h.skip).length;
     caption = `${hits.length} Inserate gefunden · ${candidates} kommen in Frage`;
     await update(task._id, { phase: "sieht sich die Treffer an" });
-    await scrollSlowly(page, 10);
-    await update(task._id, { status: "done", phase: "" });
-    await say(
-      hits.length
-        ? `Ich habe ${hits.length} Inserate zu „${task.product}“ auf willhaben gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Die Rangliste zeigt sie nach Preis oder Sicherheit.`
-        : `Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`,
-    );
+    await scrollSlowly(page, 6);
+    if (hits.length === 0) {
+      await update(task._id, { status: "done", phase: "" });
+      await say(`Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`);
+    } else {
+      await say(
+        `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die günstigsten genau.`,
+      );
+      await readClosely(task, rated);
+      await update(task._id, { status: "done", phase: "" });
+    }
     console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);
   } catch (err) {
     console.error("  Suche fehlgeschlagen:", err instanceof Error ? err.message : err);

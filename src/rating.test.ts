@@ -63,3 +63,40 @@ describe("safety rating from the search data", () => {
     assert.ok(worst.safety >= 0 && worst.safety <= 100);
   });
 });
+
+describe("safety after reading the listing page", () => {
+  const today = "2026-12-18";
+  const steck = { variant: "PS5", condition: "gut", flaws: [] as string[], included: [], receipt: "unklar" as const, questions: [], verdict: "ok" as const, rejectReason: null };
+
+  it("a new account is risky, a long membership helps", () => {
+    const fresh = rateHits([hit({ detail: { memberSince: "2026-12-01", activeAds: 1, description: "", reserved: false } })], "ps5", today)[0];
+    assert.ok(fresh.reasons.includes("Neues Konto (seit 01.12.2026)"));
+    assert.equal(fresh.label, "riskant");
+    const old = rateHits([hit({ detail: { memberSince: "2018-05-01", activeAds: 3, description: "", reserved: false } })], "ps5", today)[0];
+    assert.ok(old.reasons.includes("Mitglied seit 2018"));
+    assert.ok(old.safety > 60);
+  });
+
+  it("many ads from a private seller cost a little", () => {
+    const many = rateHits([hit({ detail: { memberSince: "2020-01-01", activeAds: 40, description: "", reserved: false } })], "ps5", today)[0];
+    assert.ok(many.reasons.includes("Viele Anzeigen (40) für privat"));
+  });
+
+  it("uses Grok's reading: flaws cost, a receipt helps, a reject sorts out", () => {
+    const flawed = rateHits([hit({ steckbrief: { ...steck, flaws: ["Laufwerk laut", "ohne Controller"], receipt: "ja" } })], "ps5", today)[0];
+    assert.ok(flawed.reasons.includes("Mängel: Laufwerk laut, ohne Controller"));
+    assert.ok(flawed.reasons.includes("Rechnung/Garantie laut Text"));
+    assert.equal(flawed.safety, 60 - 20 + 5);
+    const scratch = rateHits([hit({ steckbrief: { ...steck, flaws: ["Kratzer (nur optisch)"] } })], "ps5", today)[0];
+    assert.equal(scratch.safety, 60, "a scratch is no flaw");
+    const reject = rateHits([hit({ steckbrief: { ...steck, verdict: "reject", rejectReason: "Laufwerk defekt" } })], "ps5", today)[0];
+    assert.equal(reject.skip, "Laut Beschreibung: Laufwerk defekt");
+  });
+
+  it("the description feeds Grok Build's rules too (reserved, lock, defect)", () => {
+    const r = rateHits([hit({ detail: { memberSince: "2020-01-01", activeAds: 2, description: "Leider mit Onlinesperre.", reserved: false } })], "ps5", today)[0];
+    assert.equal(r.skip, "Onlinesperre");
+    const res = rateHits([hit({ detail: { memberSince: "2020-01-01", activeAds: 2, description: "", reserved: true } })], "ps5", today)[0];
+    assert.equal(res.skip, "Reserviert");
+  });
+});

@@ -1,8 +1,9 @@
 // Functions for the local agent process. Every call carries AGENT_SECRET,
 // because only the agent may read a task's budget or write results.
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
-import { taskStatus } from "./schema";
+import { action, mutation, query } from "./_generated/server";
+import { askGrok } from "./grok";
+import { checkState, steckbrief, taskStatus } from "./schema";
 
 function checkSecret(secret: string) {
   const expected = process.env.AGENT_SECRET;
@@ -82,5 +83,59 @@ export const say = mutation({
   handler: async (ctx, { secret, text }) => {
     checkSecret(secret);
     await ctx.db.insert("messages", { role: "assistant", text });
+  },
+});
+
+/**
+ * Grok for the local agent. The xAI key stays in the Convex environment – the
+ * laptop never holds it. Only the agent (with its secret) may call this.
+ */
+export const grok = action({
+  args: {
+    secret: v.string(),
+    system: v.string(),
+    user: v.string(),
+    schemaName: v.optional(v.string()),
+    schema: v.optional(v.any()),
+    temperature: v.optional(v.number()),
+  },
+  handler: async (_ctx, { secret, system, user, schemaName, schema, temperature }) => {
+    checkSecret(secret);
+    return await askGrok(
+      [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      schema ? { name: schemaName ?? "reply", schema } : undefined,
+      temperature ?? 0.6,
+    );
+  },
+});
+
+const listingPatch = v.object({
+  adId: v.string(),
+  safety: v.optional(v.number()),
+  safetyLabel: v.optional(v.union(v.literal("sicher"), v.literal("okay"), v.literal("riskant"))),
+  reasons: v.optional(v.array(v.string())),
+  skip: v.optional(v.union(v.string(), v.null())),
+  memberSince: v.optional(v.union(v.string(), v.null())),
+  activeAds: v.optional(v.union(v.number(), v.null())),
+  paylivery: v.optional(v.boolean()),
+  photoCount: v.optional(v.number()),
+  checked: v.optional(checkState),
+  steckbrief: v.optional(steckbrief),
+});
+
+/** Live updates while the agent reads the listings one by one. */
+export const patchListings = mutation({
+  args: { secret: v.string(), taskId: v.id("tasks"), patches: v.array(listingPatch) },
+  handler: async (ctx, { secret, taskId, patches }) => {
+    checkSecret(secret);
+    const rows = await ctx.db.query("listings").withIndex("by_task", (q) => q.eq("taskId", taskId)).collect();
+    const byAd = new Map(rows.map((r) => [r.adId, r]));
+    for (const { adId, ...fields } of patches) {
+      const row = byAd.get(adId);
+      if (row) await ctx.db.patch(row._id, fields);
+    }
   },
 });

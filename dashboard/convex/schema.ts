@@ -8,6 +8,20 @@ export const taskStatus = v.union(
   v.literal("failed"),
 );
 
+// Grok's reading of one listing: only facts from the text.
+export const steckbrief = v.object({
+  variant: v.string(),
+  condition: v.string(),
+  flaws: v.array(v.string()),
+  included: v.array(v.string()),
+  receipt: v.union(v.literal("ja"), v.literal("nein"), v.literal("unklar")),
+  questions: v.array(v.string()),
+  verdict: v.union(v.literal("ok"), v.literal("reject")),
+  rejectReason: v.union(v.string(), v.null()),
+});
+
+export const checkState = v.union(v.literal("pending"), v.literal("done"), v.literal("failed"));
+
 export default defineSchema({
   messages: defineTable({
     role: v.union(v.literal("user"), v.literal("assistant")),
@@ -43,6 +57,11 @@ export default defineSchema({
     safetyLabel: v.optional(v.union(v.literal("sicher"), v.literal("okay"), v.literal("riskant"))),
     reasons: v.optional(v.array(v.string())),
     skip: v.optional(v.union(v.string(), v.null())),
+    // From reading the listing page (never names or contact data).
+    memberSince: v.optional(v.union(v.string(), v.null())),
+    activeAds: v.optional(v.union(v.number(), v.null())),
+    checked: v.optional(checkState),
+    steckbrief: v.optional(steckbrief),
   }).index("by_task", ["taskId"]),
 
   // Size of the Chrome panel on screen; the agent shapes its browser window to match.

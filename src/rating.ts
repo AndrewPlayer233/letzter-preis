@@ -1,7 +1,9 @@
 // Safety rating for the ranking, from what the willhaben search already shows.
 // The rules for sorting listings out come from Grok Build's evaluateListing();
 // the points are plain code – Grok never judges prices or safety.
+import type { Steckbrief } from "./check.ts";
 import { evaluateListing, type SkipReason } from "./listing.ts";
+import type { ListingDetail } from "./willhaben/detail.ts";
 
 export type RatableHit = {
   adId: string;
@@ -10,6 +12,10 @@ export type RatableHit = {
   isPrivate: boolean;
   paylivery: boolean;
   photoCount: number;
+  /** From the listing page, once the agent has read it. */
+  detail?: Pick<ListingDetail, "memberSince" | "activeAds" | "description" | "reserved">;
+  /** Grok's reading of the listing text. */
+  steckbrief?: Steckbrief;
 };
 
 export type SafetyLabel = "sicher" | "okay" | "riskant";
@@ -74,25 +80,31 @@ export function rateHits(hits: readonly RatableHit[], query: string, today = new
     evaluateListing({
       id: h.adId,
       title: h.title,
-      description: "", // read on the detail page in the next step
+      description: h.detail?.description ?? "",
       condition: "",
       priceCents: (h.price ?? 0) * 100,
       // no market price (or no price at all): no price warning
       marketPriceCents: h.price !== null && marketPrice !== null ? marketPrice * 100 : 0,
-      memberSince: "2000-01-01", // account age comes from the detail page, not the search
-      adCount: 0,
+      memberSince: h.detail?.memberSince ?? "2000-01-01", // unknown until the listing page is read
+      adCount: h.detail?.activeAds ?? 0,
       sellerKind: h.isPrivate ? "private" : "dealer",
       paylivery: h.paylivery,
       pickupOnly: false,
       shippingOnlyBankTransfer: false,
       photoCount: h.photoCount,
-      reserved: false,
+      reserved: h.detail?.reserved ?? false,
       onlineLocked: false,
       now: today,
     });
 
   // The market: prices of the real candidates only (no accessories, no defects).
-  const first = hits.map((h) => ({ h, skip: skipFor(h, query, evaluate(h, null).skipReason) }));
+  const first = hits.map((h) => {
+    let skip = skipFor(h, query, evaluate(h, null).skipReason);
+    if (!skip && h.steckbrief?.verdict === "reject") {
+      skip = `Laut Beschreibung: ${h.steckbrief.rejectReason ?? "passt nicht"}`;
+    }
+    return { h, skip };
+  });
   const market = median(first.filter((x) => !x.skip && x.h.price !== null).map((x) => x.h.price as number));
 
   return first.map(({ h, skip }) => {
@@ -117,6 +129,28 @@ export function rateHits(hits: readonly RatableHit[], query: string, today = new
     if (warnings.includes("price-below-60")) {
       score -= 35;
       reasons.push("Verdächtig günstig (unter 60 % vom Marktpreis)");
+    }
+    const since = h.detail?.memberSince;
+    if (since && warnings.includes("new-account")) {
+      score -= 20;
+      reasons.push(`Neues Konto (seit ${since.slice(8, 10)}.${since.slice(5, 7)}.${since.slice(0, 4)})`);
+    } else if (since && Date.parse(today) - Date.parse(since) >= 2 * 365 * 86_400_000) {
+      score += 5;
+      reasons.push(`Mitglied seit ${since.slice(0, 4)}`);
+    }
+    if (h.isPrivate && warnings.includes("too-many-ads")) {
+      score -= 10;
+      reasons.push(`Viele Anzeigen (${h.detail?.activeAds}) für privat`);
+    }
+    const sb = h.steckbrief;
+    if (sb?.receipt === "ja") {
+      score += 5;
+      reasons.push("Rechnung/Garantie laut Text");
+    }
+    const flaws = (sb?.flaws ?? []).filter((f) => !/nur optisch/i.test(f));
+    if (flaws.length > 0) {
+      score -= Math.min(20, flaws.length * 10);
+      reasons.push(`Mängel: ${flaws.join(", ")}`);
     }
     const safety = skip ? Math.min(clamp(score), 15) : clamp(score);
     return { adId: h.adId, safety, label: labelFor(safety), reasons, skip };
