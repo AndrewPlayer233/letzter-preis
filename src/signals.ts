@@ -45,7 +45,7 @@ export function questionForTopic(topic: QuestionTopic): string {
     case "no-receipt":
       return "Gibt es keine Rechnung mehr?";
     case "no-test":
-      return "Können wir die Konsole bei der Abholung kurz testen?";
+      return "Kann man die Konsole bei der Übergabe kurz testen?";
   }
 }
 

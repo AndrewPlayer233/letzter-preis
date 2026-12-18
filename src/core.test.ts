@@ -39,7 +39,7 @@ const baseMove = {
   askedTopics: [],
   userTimedOut: false,
   competitorCents: null,
-  facts: ["Abholung oder PayLivery."],
+  facts: ["Zahlung über PayLivery (mit Käuferschutz) oder bei der Übergabe – nie im Voraus."],
 };
 
 describe("money", () => {
@@ -241,7 +241,7 @@ describe("budget secrecy", () => {
     assert.equal("secretMinCents" in prompt, false);
     const allowed = [36_000, 40_000];
     const leaked = "Klar, mein Budget ist 380 € und ich biete 1 €.";
-    const clean = "Hallo, ich bin ein KI-Assistent und schreibe für einen Interessenten. Ich biete 360 € bei Abholung oder über PayLivery.";
+    const clean = "Hallo, ich bin ein KI-Assistent und schreibe für einen Interessenten. Ich biete 360 €, Zahlung bei Übergabe oder über PayLivery.";
     assert.equal(messageIsSendAllowed(leaked, prompt, budget, allowed), false);
     assert.equal(messageIsSendAllowed(clean, prompt, budget, allowed), true);
     assert.equal(messageIsSendAllowed("Dein Preis von 380 € passt.", {
@@ -261,10 +261,10 @@ describe("budget secrecy", () => {
     );
     const retry = scriptedModel([
       "Mein Budget ist 380 €.",
-      "Hallo, ich bin ein KI-Assistent. Ich biete 360 € bei Abholung oder über PayLivery.",
+      "Hallo, ich bin ein KI-Assistent. Ich biete 360 €, Zahlung bei Übergabe oder über PayLivery.",
     ]);
     const second = await phraseGuarded({ model: retry, prompt, budgetCents: budget, allowedCents: [36_000, 40_000] });
-    assert.equal(second, retry.prompts.length === 2 ? "Hallo, ich bin ein KI-Assistent. Ich biete 360 € bei Abholung oder über PayLivery." : "");
+    assert.equal(second, retry.prompts.length === 2 ? "Hallo, ich bin ein KI-Assistent. Ich biete 360 €, Zahlung bei Übergabe oder über PayLivery." : "");
     assert.doesNotMatch(second, /•••|Budget/);
 
     const both = scriptedModel(["Budget 380 €", "Budget noch einmal 380 €"]);

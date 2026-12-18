@@ -183,3 +183,43 @@ describe("the market is only an argument while the seller is above it", () => {
     }
   });
 });
+
+import { fallbackMessage, messageIsSendAllowed } from "./phrase.ts";
+
+describe("never promises that you pick the item up – you did not decide that", () => {
+  const PICKUP = /abhol|\bhol\w*\b.{0,30}\bab\b|vorbei|hinfahr/i;
+  const prompt = buildBuyerPrompt(
+    { type: "offer", cents: 44_600, citeMarketCents: null, competitorCents: null, facts: [] },
+    { discloseAssistant: false, sellerText: "550", listingTitle: "PS5", askingCents: 60_000 },
+  );
+  const allowed = [44_600, 60_000];
+
+  it("a message that promises a pickup is not sent", () => {
+    for (const t of ["Ich biete 446 € und hole sie heute noch ab.", "446 €, ich komme gern vorbei.", "Für 446 € kann ich sie gleich abholen.", "446 € bei Abholung."]) {
+      assert.equal(messageIsSendAllowed(t, prompt, 48_000, allowed), false, t);
+    }
+    assert.equal(messageIsSendAllowed("Ich biete 446 €, Zahlung bei Übergabe oder über PayLivery.", prompt, 48_000, allowed), true);
+  });
+
+  it("no hint, payment note or fixed sentence talks about picking up", async () => {
+    for (const t of ["rapport", "market", "empathy", "reciprocity", "convenience", "bundle", "best_price", "alternatives", "calibrated", "label", "conditional", "no_question", "final", "door_open"] as const) {
+      assert.doesNotMatch(tacticHint(t, { competitorEuros: 480, marketEuros: 550 }), PICKUP, t);
+    }
+    assert.doesNotMatch(fallbackMessage(prompt), PICKUP);
+    for (const listing of [simListing("p1"), { ...simListing("p2"), paylivery: false }, { ...simListing("p3"), pickupOnly: true }]) {
+      const buyer = cooperativeBuyerModel();
+      await runNegotiations({
+        listings: [listing],
+        sellers: [{ async respond(_t, offer) { return { message: "Passt.", askCents: offer ?? 40_000, intent: "accept" }; } }],
+        budgetCents: 48_000,
+        targetCents: null,
+        buyerModel: buyer,
+        user: { ask: async () => "weiter" },
+        notes: [],
+      });
+      const facts = (JSON.parse(buyer.prompts[0].slice(buyer.prompts[0].indexOf("{"))) as { facts: string[] }).facts;
+      assert.ok(facts.length > 0, "the payment terms are still said");
+      for (const f of facts) assert.doesNotMatch(f, PICKUP, f);
+    }
+  });
+});

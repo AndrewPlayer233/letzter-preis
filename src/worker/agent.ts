@@ -435,7 +435,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
                 walkReason: o.walkReason,
                 lines: after?.lines ?? conv.lines,
               });
-              if (o.status === "deal") await say(`Deal mit dem echten Verkäufer von „${p.title}“: ${o.dealPrice} €. Jetzt nur noch Abholung ausmachen – im willhaben-Chat.`, task._id);
+              if (o.status === "deal") await say(`Deal mit dem echten Verkäufer von „${p.title}“: ${o.dealPrice} €. Jetzt nur noch Übergabe oder Versand ausmachen – im willhaben-Chat.`, task._id);
             },
             ask: (question) => askHost(id, `Echter Verkäufer („${p.title}“): ${question}`),
           },

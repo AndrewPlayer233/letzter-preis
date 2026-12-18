@@ -184,9 +184,9 @@ async function negotiateOne(input: {
 }
 
 function paymentFacts(listing: ListingInput): string[] {
-  if (listing.pickupOnly) return ["Nur Abholung ist in Ordnung."];
-  if (listing.paylivery) return ["Abholung oder PayLivery."];
-  return ["Abholung."];
+  // Only how the buyer pays – never a promise to pick up: that is the buyer's own decision later.
+  if (listing.paylivery && !listing.pickupOnly) return ["Zahlung über PayLivery (mit Käuferschutz) oder bei der Übergabe – nie im Voraus."];
+  return ["Zahlung erst bei der Übergabe – nie im Voraus."];
 }
 
 function updateQuote(input: { listing: ListingInput; quotes: Array<{ id: string; cents: number }> }, cents: number) {

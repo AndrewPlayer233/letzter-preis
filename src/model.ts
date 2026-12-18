@@ -38,11 +38,11 @@ export function cooperativeBuyerModel(): TextModel & { prompts: string[] } {
         question: string | null;
       };
       if (brief.kind === "offer") {
-        return `Hallo, ich bin ein KI-Assistent und schreibe für einen Interessenten. Danke fürs Inserat. Ich biete ${brief.offerEuros} € bei Abholung oder über PayLivery.`;
+        return `Hallo, ich bin ein KI-Assistent und schreibe für einen Interessenten. Danke fürs Inserat. Ich biete ${brief.offerEuros} €, Zahlung bei Übergabe oder über PayLivery.`;
       }
       if (brief.kind === "accept") {
         const lead = brief.discloseAssistant ? "Hallo, ich bin ein KI-Assistent. " : "Danke dir 🙂 ";
-        return `${lead}Ich nehme ${brief.offerEuros} € an, bei Abholung oder über PayLivery.`;
+        return `${lead}Ich nehme ${brief.offerEuros} € an, Zahlung bei Übergabe oder über PayLivery.`;
       }
       if (brief.kind === "ask") {
         const lead = brief.discloseAssistant ? "Hallo, ich bin ein KI-Assistent. " : "";

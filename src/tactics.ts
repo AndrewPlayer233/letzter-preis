@@ -68,11 +68,11 @@ export function tacticHint(t: Tactic, ctx: { competitorEuros: number | null; mar
     case "reciprocity":
       return "Bedank dich, dass er dir entgegenkommt, und geh auch einen Schritt hoch – sag klar, dass du dich ebenfalls bewegst (z. B. „Danke fürs Entgegenkommen, dann gehe ich auch hoch auf …“).";
     case "convenience":
-      return "Biete eine schnelle, unkomplizierte Abwicklung an: zeitnah abholen, bar oder über PayLivery, kein Hin und Her – das ist der Vorteil an deinem Angebot.";
+      return "Biete eine schnelle, unkomplizierte Abwicklung an: du sagst sofort zu, kein Hin und Her, sichere Zahlung über PayLivery oder bei der Übergabe – das ist der Vorteil an deinem Angebot. Versprich dabei keine Fahrt und keinen Treffpunkt.";
     case "bundle":
       return "Statt höher zu gehen: frag, ob noch etwas Kleines dabei sein kann (z. B. ein Kabel, Spiel oder Zubehör, falls vorhanden), damit der Preis für dich passt.";
     case "best_price":
-      return "Frag höflich (nicht „Was ist letzter Preis?“), was sein bester Preis wäre, wenn du schnell abholst – und nenne dabei dein Angebot.";
+      return "Frag höflich (nicht „Was ist letzter Preis?“), was sein bester Preis wäre, wenn du sofort zusagst – und nenne dabei dein Angebot.";
     case "alternatives":
       return ctx.competitorEuros
         ? `Erwähne sachlich, dass ein vergleichbares Angebot bei ${ctx.competitorEuros} € liegt, du aber seins lieber nehmen würdest – zu deinem Preis.`
@@ -84,9 +84,9 @@ export function tacticHint(t: Tactic, ctx: { competitorEuros: number | null; mar
     case "conditional":
       return "Geh einen kleinen Schritt hoch, aber nur gegen einen Schritt von ihm – z. B. „Ich gehe auf … €, wenn du mir auch ein Stück entgegenkommst.“";
     case "no_question":
-      return "Stell eine Frage, auf die er leicht Nein sagen kann – z. B. „Wäre es völlig abwegig, wenn wir uns bei … € einigen?“ oder „Spricht etwas dagegen, wenn ich sie für … € gleich abhole?“";
+      return "Stell eine Frage, auf die er leicht Nein sagen kann – z. B. „Wäre es völlig abwegig, wenn wir uns bei … € einigen?“ oder „Spricht etwas dagegen, wenn wir uns gleich auf … € einigen?“";
     case "final":
-      return "Mach freundlich, aber klar dein letztes Angebot mit genau dieser Zahl: mehr geht nicht, dafür sagst du sofort zu und holst zeitnah ab.";
+      return "Mach freundlich, aber klar dein letztes Angebot mit genau dieser Zahl: mehr geht nicht, dafür sagst du sofort zu.";
     case "door_open":
       return "Steig freundlich aus, aber lass die Tür offen: falls er es sich anders überlegt, darf er sich gern melden.";
   }
