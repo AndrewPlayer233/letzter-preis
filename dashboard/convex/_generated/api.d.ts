@@ -13,6 +13,7 @@ import type * as chat from "../chat.js";
 import type * as dashboard from "../dashboard.js";
 import type * as grok from "../grok.js";
 import type * as mask from "../mask.js";
+import type * as reset from "../reset.js";
 
 import type {
   ApiFromModules,
@@ -26,6 +27,7 @@ declare const fullApi: ApiFromModules<{
   dashboard: typeof dashboard;
   grok: typeof grok;
   mask: typeof mask;
+  reset: typeof reset;
 }>;
 
 /**

@@ -59,7 +59,11 @@ let caption = "";
 const sendFrame = (image: string, url: string) => client.mutation(api.agent.frame, { secret, image, url, caption });
 const update = (taskId: string, fields: { status?: string; phase?: string }) =>
   client.mutation(api.agent.update, { secret, taskId, ...fields });
-const say = (text: string) => client.mutation(api.agent.say, { secret, text });
+// Every message belongs to its job: once the dashboard is emptied, an old job stays silent.
+const say = (text: string, taskId: string) => client.mutation(api.agent.say, { secret, text, taskId });
+const alive = (taskId: string) => client.query(api.agent.alive, { secret, taskId }).catch(() => true) as Promise<boolean>;
+/** Thrown when the dashboard was emptied (new start or another mode) while a job ran. */
+class Gone extends Error {}
 const patch = (taskId: string, patches: Record<string, unknown>[]) =>
   client.mutation(api.agent.patchListings, { secret, taskId, patches });
 
@@ -164,6 +168,7 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
     : "Keins musste ich zusätzlich aussortieren.";
   await say(
     `Ich habe ${okCount} Inserate genau gelesen. ${out}${best ? ` Am sichersten wirkt „${titles.get(best.adId)}“ (${best.safety}/100).` : ""}`,
+    task._id,
   );
   const skipOf = new Map(ratings.map((r) => [r.adId, r.skip]));
   return enriched.map((h, i) => ({ ...h, url: rated[i].url, skip: skipOf.get(h.adId) ?? null }));
@@ -185,15 +190,18 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
   await sendFrame(await captureFrame(page), page.url()).catch(() => {});
 
   const hooks: Hooks = {
-    start: async (c, sellerName) =>
-      (await client.mutation(api.agent.startNegotiation, {
+    start: async (c, sellerName) => {
+      const id = (await client.mutation(api.agent.startNegotiation, {
         secret,
         taskId: task._id,
         adId: c.adId,
         title: c.title,
         sellerName,
         askingPrice: c.price,
-      })) as string,
+      })) as string | null;
+      if (!id) throw new Gone();
+      return id;
+    },
     line: async (id, line, prices) => {
       await client.mutation(api.agent.addLine, { secret, negotiationId: id, line, ...prices });
     },
@@ -209,6 +217,7 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
     },
     ask: async (id, question) => {
       const qid = await client.mutation(api.agent.ask, { secret, negotiationId: id, text: `❓ ${question}` });
+      if (!qid) return null;
       const until = Date.now() + ASK_TIMEOUT_MS;
       while (Date.now() < until) {
         const answer = await client.query(api.agent.answerOf, { secret, questionId: qid }).catch(() => null);
@@ -240,6 +249,7 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
     best
       ? `Fertig verhandelt: ${deals.length} ${deals.length === 1 ? "Deal" : "Deals"}${scams ? `, ${scams} Scam erkannt` : ""}. Bester Deal: „${best.c.title}“ für ${best.o.dealPrice} € statt ${best.c.price} €. Gesendet wurde an echte Verkäufer nichts – das waren KI-Verkäufer.`
       : `Fertig verhandelt – leider kein Deal in deinem Rahmen${scams ? `, aber ${scams} Scam erkannt` : ""}. Magst du das Budget anpassen?`,
+    task._id,
   );
 }
 
@@ -267,21 +277,28 @@ async function run(task: Task) {
     await scrollSlowly(page, 6);
     if (hits.length === 0) {
       await update(task._id, { status: "done", phase: "" });
-      await say(`Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`);
+      await say(`Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`, task._id);
     } else {
       await say(
         `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die passendsten genau.`,
+        task._id,
       );
+      if (!(await alive(task._id))) throw new Gone();
       const read = await readClosely(task, rated);
+      if (!(await alive(task._id))) throw new Gone();
       const mode = (await client.query(api.agent.mode, { secret }).catch(() => "ai")) as string;
       if (mode === "ai") await negotiate(task, read);
       await update(task._id, { status: "done", phase: "" });
     }
     console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);
   } catch (err) {
-    console.error("  Suche fehlgeschlagen:", err instanceof Error ? err.message : err);
-    await update(task._id, { status: "failed", phase: "Suche fehlgeschlagen" }).catch(() => {});
-    await say("Die Suche auf willhaben hat gerade nicht geklappt – ich versuche es gleich nochmal, wenn du mir schreibst.").catch(() => {});
+    if (err instanceof Gone || !(await alive(task._id))) {
+      console.log("  Auftrag abgebrochen – das Dashboard wurde neu gestartet.");
+    } else {
+      console.error("  Suche fehlgeschlagen:", err instanceof Error ? err.message : err);
+      await update(task._id, { status: "failed", phase: "Suche fehlgeschlagen" }).catch(() => {});
+      await say("Die Suche auf willhaben hat gerade nicht geklappt – ich versuche es gleich nochmal, wenn du mir schreibst.", task._id).catch(() => {});
+    }
   } finally {
     stop();
     caption = ""; // no label on the picture while the agent is idle

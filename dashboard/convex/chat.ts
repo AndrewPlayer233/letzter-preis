@@ -3,6 +3,7 @@ import { internal } from "./_generated/api";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { askGrok, type GrokMessage } from "./grok";
 import { maskAmounts, moneyAmounts } from "./mask";
+import { clearAll } from "./reset";
 
 const MAX_LENGTH = 2000;
 const HISTORY = 30;
@@ -73,15 +74,11 @@ export const send = mutation({
   },
 });
 
-const CLEARED = ["messages", "tasks", "listings", "frames", "negotiations", "questions"] as const;
-
-/** Fresh start: chat, jobs, hits and the browser picture. */
+/** Fresh start: chat, jobs, hits, negotiations and the browser picture. */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {
-    for (const table of CLEARED) {
-      for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
-    }
+    await clearAll(ctx);
   },
 });
 
@@ -104,12 +101,8 @@ export const finish = internalMutation({
     reset: v.optional(v.boolean()),
   },
   handler: async (ctx, { replyId, text, search, reset }) => {
-    if (reset) {
-      // Asked in the chat: empty everything, only the confirmation stays.
-      for (const table of CLEARED) {
-        for (const row of await ctx.db.query(table).collect()) if (row._id !== replyId) await ctx.db.delete(row._id);
-      }
-    }
+    // Asked in the chat: empty everything, only the confirmation stays.
+    if (reset) await clearAll(ctx, replyId);
     await ctx.db.patch(replyId, { text, pending: false });
     if (!search) return;
     // A new job replaces any job that has not finished yet.

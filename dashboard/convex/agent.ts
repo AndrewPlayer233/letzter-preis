@@ -31,6 +31,7 @@ export const update = mutation({
   },
   handler: async (ctx, { secret, taskId, status, phase }) => {
     checkSecret(secret);
+    if (!(await ctx.db.get(taskId))) return; // the dashboard was emptied meanwhile
     const patch: { status?: typeof status; phase?: string } = {};
     if (status) patch.status = status;
     if (phase !== undefined) patch.phase = phase;
@@ -79,10 +80,21 @@ export const frame = mutation({
 });
 
 export const say = mutation({
-  args: { secret: v.string(), text: v.string() },
-  handler: async (ctx, { secret, text }) => {
+  args: { secret: v.string(), text: v.string(), taskId: v.optional(v.id("tasks")) },
+  handler: async (ctx, { secret, text, taskId }) => {
     checkSecret(secret);
+    // A job that was cleared away (new start, other mode) stays silent.
+    if (taskId && !(await ctx.db.get(taskId))) return;
     await ctx.db.insert("messages", { role: "assistant", text });
+  },
+});
+
+/** Does the job still exist? (The dashboard can be emptied at any time.) */
+export const alive = query({
+  args: { secret: v.string(), taskId: v.id("tasks") },
+  handler: async (ctx, { secret, taskId }) => {
+    checkSecret(secret);
+    return (await ctx.db.get(taskId)) !== null;
   },
 });
 
@@ -154,6 +166,7 @@ export const startNegotiation = mutation({
   },
   handler: async (ctx, { secret, ...fields }) => {
     checkSecret(secret);
+    if (!(await ctx.db.get(fields.taskId))) return null;
     return await ctx.db.insert("negotiations", {
       ...fields,
       status: "running",
@@ -198,6 +211,7 @@ export const finishNegotiation = mutation({
   },
   handler: async (ctx, { secret, negotiationId, ...fields }) => {
     checkSecret(secret);
+    if (!(await ctx.db.get(negotiationId))) return;
     await ctx.db.patch(negotiationId, fields);
   },
 });
@@ -207,6 +221,7 @@ export const ask = mutation({
   args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string() },
   handler: async (ctx, { secret, negotiationId, text }) => {
     checkSecret(secret);
+    if (!(await ctx.db.get(negotiationId))) return null;
     const id = await ctx.db.insert("questions", { negotiationId, text, answer: null });
     await ctx.db.insert("messages", { role: "assistant", text, questionId: id });
     return id;

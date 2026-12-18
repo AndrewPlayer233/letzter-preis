@@ -1,6 +1,7 @@
 // Public reads for the screen. Never return a task's budget here.
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
+import { clearAll } from "./reset";
 
 export const current = query({
   args: {},
@@ -84,8 +85,20 @@ export const setMode = mutation({
     const stayingReal = mode === "real" && row?.mode === "real" && row.realConfirmed;
     const realConfirmed = mode === "real" ? stayingReal || confirmReal === true : false;
     if (mode === "real" && !realConfirmed) return { ok: false as const };
+    const changed = (row?.mode ?? "ai") !== mode;
     if (row) await ctx.db.patch(row._id, { mode, realConfirmed });
     else await ctx.db.insert("settings", { mode, realConfirmed });
+    if (changed) {
+      // Another mode is another game: start from scratch, then say what this mode does.
+      await clearAll(ctx);
+      await ctx.db.insert("messages", { role: "assistant", text: WELCOME[mode] });
+    }
     return { ok: true as const };
   },
 });
+
+const WELCOME: Record<"ai" | "game" | "real", string> = {
+  ai: "Modus KI-Verkäufer: Sag mir, was du suchst. Ich suche auf willhaben, prüfe die Inserate – und KI-Verkäufer spielen die echten Verkäufer, mit denen ich verhandle.",
+  game: "Modus Live-Spiel: Sag mir, was du suchst. Dann können alle im Raum per QR-Code zu Verkäufern werden und gegen mich verhandeln – wer den höchsten Deal herausholt, gewinnt.",
+  real: "Echt-Modus – only use this feature if you really want to buy something!!! Ich schreibe echten Verkäufern, aber jede Nachricht geht erst nach deinem Klick auf „Senden“ raus.",
+};
