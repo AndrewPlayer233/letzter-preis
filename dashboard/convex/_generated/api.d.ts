@@ -8,7 +8,9 @@
  * @module
  */
 
+import type * as agent from "../agent.js";
 import type * as chat from "../chat.js";
+import type * as dashboard from "../dashboard.js";
 import type * as grok from "../grok.js";
 import type * as mask from "../mask.js";
 
@@ -19,7 +21,9 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  agent: typeof agent;
   chat: typeof chat;
+  dashboard: typeof dashboard;
   grok: typeof grok;
   mask: typeof mask;
 }>;

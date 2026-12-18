@@ -1,0 +1,70 @@
+// The agent's own Chrome: separate profile, read-only network, willhaben only.
+import { chromium, type BrowserContext, type Page } from "playwright-core";
+
+const READ_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function isAllowedHost(host: string): boolean {
+  return host === "willhaben.at" || host.endsWith(".willhaben.at");
+}
+
+/** True if the agent's browser may make this request. Nothing is ever posted. */
+export function mayRequest(method: string, url: string): boolean {
+  if (url.startsWith("data:") || url.startsWith("blob:")) return true;
+  if (!READ_ONLY.has(method.toUpperCase())) return false;
+  try {
+    return isAllowedHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
+export type AgentBrowser = { context: BrowserContext; page: Page; blocked: () => number };
+
+export async function openBrowser(opts: { profileDir: string; visible: boolean }): Promise<AgentBrowser> {
+  const context = await chromium.launchPersistentContext(opts.profileDir, {
+    channel: "chrome",
+    headless: !opts.visible,
+    viewport: { width: 1280, height: 860 },
+    locale: "de-AT",
+  });
+  let blocked = 0;
+  await context.route("**/*", (route) => {
+    const req = route.request();
+    if (mayRequest(req.method(), req.url())) return route.continue();
+    blocked++;
+    return route.abort();
+  });
+  const page = context.pages()[0] ?? (await context.newPage());
+  return { context, page, blocked: () => blocked };
+}
+
+/** Sends a JPEG of the page every interval until stopped. */
+export function streamFrames(page: Page, onFrame: (dataUrl: string, url: string) => Promise<void>, everyMs = 1500) {
+  let busy = false;
+  let stopped = false;
+  const tick = async () => {
+    if (busy || stopped || page.isClosed()) return;
+    busy = true;
+    try {
+      const jpeg = await page.screenshot({ type: "jpeg", quality: 50 });
+      await onFrame(`data:image/jpeg;base64,${jpeg.toString("base64")}`, page.url());
+    } catch {
+      // a frame can fail while the page navigates; the next one will come
+    } finally {
+      busy = false;
+    }
+  };
+  const timer = setInterval(tick, everyMs);
+  void tick();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+}
+
+export async function scrollSlowly(page: Page, steps = 12, pixels = 320, pauseMs = 900) {
+  for (let i = 0; i < steps && !page.isClosed(); i++) {
+    await page.mouse.wheel(0, pixels);
+    await page.waitForTimeout(pauseMs);
+  }
+}

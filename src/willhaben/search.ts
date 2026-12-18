@@ -1,0 +1,69 @@
+// Reads willhaben.at search results from the page's __NEXT_DATA__ JSON.
+// Keeps only what the buyer needs: no seller names, no contact data.
+
+export type SearchHit = {
+  adId: string;
+  title: string;
+  price: number | null;
+  location: string;
+  postcode: string | null;
+  lat: number | null;
+  lng: number | null;
+  url: string;
+  imageUrl: string | null;
+  isPrivate: boolean;
+  publishedAt: string | null;
+};
+
+const BASE = "https://www.willhaben.at";
+
+export function searchUrl(keyword: string, rows = 30): string {
+  const params = new URLSearchParams({ keyword: keyword.trim(), rows: String(rows) });
+  return `${BASE}/iad/kaufen-und-verkaufen/marktplatz?${params}`;
+}
+
+export function nextDataFromHtml(html: string): unknown {
+  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) throw new Error("willhaben page has no __NEXT_DATA__");
+  return JSON.parse(m[1]);
+}
+
+type Attribute = { name?: string; values?: string[] };
+type Summary = {
+  id?: string | number;
+  description?: string;
+  attributes?: { attribute?: Attribute[] };
+  advertImageList?: { advertImage?: { mainImageUrl?: string; thumbnailImageUrl?: string }[] };
+};
+
+export function parseSearch(nextData: unknown): SearchHit[] {
+  const items = (nextData as { props?: { pageProps?: { searchResult?: { advertSummaryList?: { advertSummary?: Summary[] } } } } })
+    ?.props?.pageProps?.searchResult?.advertSummaryList?.advertSummary;
+  if (!Array.isArray(items)) return [];
+  const hits: SearchHit[] = [];
+  for (const item of items) {
+    const attr = (name: string) => item.attributes?.attribute?.find((a) => a.name === name)?.values?.[0];
+    const adId = String(item.id ?? attr("ADID") ?? "");
+    const title = (attr("HEADING") ?? item.description ?? "").trim();
+    const seo = attr("SEO_URL");
+    if (!adId || !title || !seo) continue;
+    const priceRaw = attr("PRICE");
+    const price = priceRaw !== undefined && Number.isFinite(Number(priceRaw)) ? Math.round(Number(priceRaw)) : null;
+    const [lat, lng] = (attr("COORDINATES") ?? "").split(",").map((n) => Number(n));
+    const image = item.advertImageList?.advertImage?.[0];
+    hits.push({
+      adId,
+      title,
+      price: price !== null && price > 0 ? price : null,
+      location: attr("LOCATION") ?? attr("STATE") ?? "",
+      postcode: attr("POSTCODE") ?? null,
+      lat: Number.isFinite(lat) && Number.isFinite(lng) ? lat : null,
+      lng: Number.isFinite(lat) && Number.isFinite(lng) ? lng : null,
+      url: `${BASE}/iad/${seo.replace(/^\/+/, "")}`,
+      imageUrl: image?.thumbnailImageUrl ?? image?.mainImageUrl ?? null,
+      isPrivate: attr("ISPRIVATE") === "1",
+      publishedAt: attr("PUBLISHED_String") ?? null,
+    });
+  }
+  return hits;
+}

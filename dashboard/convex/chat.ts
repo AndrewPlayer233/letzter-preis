@@ -9,10 +9,26 @@ const HISTORY = 30;
 
 const SYSTEM = `Du bist der Chat von „Letzter Preis?“: ein KI-Agent, der für den User gebrauchte Ware auf willhaben.at findet, jedes Inserat wie ein vorsichtiger Käufer prüft und mit KI-Verkäufern den Preis verhandelt. An echte Verkäufer wird nie etwas gesendet.
 Regeln:
-- Antworte auf Deutsch, locker, mit „du“, kurz (höchstens 3–4 Sätze).
+- Antworte auf Deutsch, locker, mit „du“, kurz (höchstens 3 Sätze).
 - Erfinde nie Inserate, Preise, Verkäufer oder Bewertungen. willhaben hat keine Verkäuferbewertungen.
-- Das Budget des Users ist geheim und erscheint auf einem Beamer: Wiederhole nie einen Geldbetrag, den der User genannt hat.
-- Die Suche und Verhandlung startet bald direkt aus diesem Chat. Bis dahin hilfst du beim Formulieren des Auftrags (Produkt, Variante, Zustand, Abholung).`;
+- Das Budget des Users ist geheim und erscheint auf einem Beamer: Schreib nie einen Geldbetrag, den der User genannt hat.
+- Nennt der User ein Produkt, das er kaufen will, starte eine Suche: startSearch=true, product (kurz, z. B. „PS5“), query (1–4 Wörter für die willhaben-Suche, z. B. „ps5“ oder „ps5 slim“), budget (Euro-Betrag aus seinen Worten, sonst null). reply bestätigt kurz, dass du auf willhaben suchst – ohne Betrag.
+- Fragen, Smalltalk oder Fragen zur laufenden Suche starten keine neue Suche: startSearch=false, product="", query="", budget=null.`;
+
+const REPLY_SCHEMA = {
+  type: "object",
+  properties: {
+    reply: { type: "string" },
+    startSearch: { type: "boolean" },
+    product: { type: "string" },
+    query: { type: "string" },
+    budget: { type: ["number", "null"] },
+  },
+  required: ["reply", "startSearch", "product", "query", "budget"],
+  additionalProperties: false,
+};
+
+type Reply = { reply: string; startSearch: boolean; product: string; query: string; budget: number | null };
 
 /** Chat for the screen: amounts the user named stay hidden everywhere. */
 export const list = query({
@@ -44,15 +60,18 @@ export const send = mutation({
 
     await ctx.db.insert("messages", { role: "user", text: clean });
     const replyId = await ctx.db.insert("messages", { role: "assistant", text: "", pending: true });
-    await ctx.scheduler.runAfter(0, internal.chat.reply, { replyId });
+    await ctx.scheduler.runAfter(0, internal.chat.reply, { replyId, userText: clean });
     return { ok: true as const };
   },
 });
 
+/** Fresh start: chat, jobs, hits and the browser picture. */
 export const clear = mutation({
   args: {},
   handler: async (ctx) => {
-    for (const m of await ctx.db.query("messages").collect()) await ctx.db.delete(m._id);
+    for (const table of ["messages", "tasks", "listings", "frames"] as const) {
+      for (const row of await ctx.db.query(table).collect()) await ctx.db.delete(row._id);
+    }
   },
 });
 
@@ -68,24 +87,48 @@ export const history = internalQuery({
 });
 
 export const finish = internalMutation({
-  args: { replyId: v.id("messages"), text: v.string() },
-  handler: async (ctx, { replyId, text }) => {
+  args: {
+    replyId: v.id("messages"),
+    text: v.string(),
+    search: v.optional(v.object({ product: v.string(), query: v.string(), budget: v.optional(v.number()) })),
+  },
+  handler: async (ctx, { replyId, text, search }) => {
     await ctx.db.patch(replyId, { text, pending: false });
+    if (!search) return;
+    // A new job replaces any job that has not finished yet.
+    for (const status of ["queued", "running"] as const) {
+      const open = await ctx.db.query("tasks").withIndex("by_status", (q) => q.eq("status", status)).collect();
+      for (const t of open) await ctx.db.patch(t._id, { status: "failed", phase: "ersetzt durch neuen Auftrag" });
+    }
+    await ctx.db.insert("tasks", { ...search, status: "queued", phase: "wartet auf den Agenten" });
   },
 });
 
+/** The budget from Grok, or the first amount the user wrote if Grok missed it. */
+export function budgetFrom(reply: Reply, userText: string): number | undefined {
+  if (typeof reply.budget === "number" && reply.budget > 0) return Math.round(reply.budget);
+  const [first] = moneyAmounts(userText);
+  return first ? Number(first) : undefined;
+}
+
 export const reply = internalAction({
-  args: { replyId: v.id("messages") },
-  handler: async (ctx, { replyId }) => {
+  args: { replyId: v.id("messages"), userText: v.string() },
+  handler: async (ctx, { replyId, userText }) => {
     const past = await ctx.runQuery(internal.chat.history, {});
     const messages: GrokMessage[] = [{ role: "system", content: SYSTEM }, ...past];
-    let text: string;
     try {
-      text = await askGrok(messages);
+      const raw = await askGrok(messages, { name: "chat_reply", schema: REPLY_SCHEMA });
+      const parsed = JSON.parse(raw) as Reply;
+      let search: { product: string; query: string; budget?: number } | undefined;
+      if (parsed.startSearch && parsed.query.trim()) {
+        search = { product: parsed.product.trim() || parsed.query.trim(), query: parsed.query.trim() };
+        const budget = budgetFrom(parsed, userText);
+        if (budget) search.budget = budget; // never an undefined field in Convex args
+      }
+      await ctx.runMutation(internal.chat.finish, { replyId, text: parsed.reply.trim() || "Alles klar!", search });
     } catch (err) {
       console.error("grok failed:", err instanceof Error ? err.message : err);
-      text = "Grok antwortet gerade nicht – versuch es gleich nochmal.";
+      await ctx.runMutation(internal.chat.finish, { replyId, text: "Grok antwortet gerade nicht – versuch es gleich nochmal." });
     }
-    await ctx.runMutation(internal.chat.finish, { replyId, text });
   },
 });

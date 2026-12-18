@@ -7,10 +7,15 @@
   },
   "scripts": {
     "test": "tsc --noEmit -p . && node --test \"src/**/*.test.ts\"",
-    "sim": "node src/sim.ts"
+    "sim": "node src/sim.ts",
+    "agent": "node src/worker/agent.ts"
   },
   "devDependencies": {
     "@types/node": "^24.10.1",
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "convex": "^1.52.0",
+    "playwright-core": "^1.66.1"
   }
 }

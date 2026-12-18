@@ -1,5 +1,8 @@
 import { Chat } from "@/components/Chat";
+import { ChromeView } from "@/components/ChromeView";
+import { Listings } from "@/components/Listings";
 import { Panel } from "@/components/Panel";
+import { Status } from "@/components/Status";
 
 export default function Home() {
   return (
@@ -9,7 +12,7 @@ export default function Home() {
           <h1 className="text-xl font-extrabold tracking-tight">
             Letzter Preis<span className="text-brand">?</span>
           </h1>
-          <span className="text-sm text-muted">sucht, prüft und verhandelt für dich auf willhaben</span>
+          <Status />
         </div>
         <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">
           Gehirn: Grok 4.7
@@ -22,10 +25,14 @@ export default function Home() {
         <div className="grid min-h-0 grid-rows-[3fr_2fr] gap-4">
           <div className="grid min-h-0 grid-cols-[3fr_2fr_minmax(220px,1fr)] gap-4">
             <Panel title="Karte" hint="Gefundene Inserate rund um dich" />
-            <Panel title="Chrome" hint="Live-Bild vom Browser des Agenten" />
+            <Panel title="Chrome">
+              <ChromeView />
+            </Panel>
             <Panel title="Rangliste" hint="Beste Deals zuerst" />
           </div>
-          <Panel title="Verhandlungen" hint="Eine Kachel pro Inserat mit dem Chatverlauf" />
+          <Panel title="Verhandlungen">
+            <Listings />
+          </Panel>
         </div>
       </main>
     </div>
