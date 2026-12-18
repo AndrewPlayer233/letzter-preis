@@ -103,6 +103,7 @@ export function MapView() {
       const maplibre = await import("maplibre-gl");
       const el = box.current;
       if (cancelled || !el || map.current) return;
+      maplibre.setWorkerUrl("/maplibre-gl-worker.mjs"); // copied there by scripts/copy-map-worker.mjs
       const m = new maplibre.Map({
         container: el,
         style: STYLE,
@@ -223,7 +224,8 @@ export function MapView() {
 
   return (
     <div className="relative isolate min-h-0 flex-1 overflow-hidden rounded-b-2xl bg-canvas">
-      <div ref={box} className="absolute inset-0" />
+      {/* Inline position: MapLibre's own CSS sets the container to position: relative. */}
+      <div ref={box} style={{ position: "absolute", inset: 0 }} />
       <p className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-line bg-white/95 px-2.5 py-1 text-xs font-semibold text-ink shadow-sm">
         {count > 0 ? `${count} Inserate auf der Karte` : "Noch keine Inserate – sag im Chat, was du suchst."}
       </p>

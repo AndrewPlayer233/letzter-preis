@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "test": "node --test tests/*.test.ts",
-    "convex": "convex dev"
+    "convex": "convex dev",
+    "prebuild": "node scripts/copy-map-worker.mjs",
+    "predev": "node scripts/copy-map-worker.mjs"
   },
   "dependencies": {
     "convex": "^1.52.0",
