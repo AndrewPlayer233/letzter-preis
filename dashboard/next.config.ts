@@ -1,17 +1,9 @@
 import type { NextConfig } from "next";
 
+// The dashboard runs fully in the browser (data comes live from Convex),
+// so a static export is all Netlify needs to serve.
 const nextConfig: NextConfig = {
-  /* config options here */
-  cacheComponents: true,
-  partialPrefetching: true,
-  turbopack: {
-    rules: {
-      "*.css": {
-        loaders: ["@tailwindcss/turbopack"],
-        as: "*.css",
-      },
-    },
-  },
+  output: "export",
 };
 
 export default nextConfig;

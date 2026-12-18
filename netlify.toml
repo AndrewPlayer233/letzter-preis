@@ -1,7 +1,7 @@
 [build]
   base = "dashboard"
   command = "npm run build"
-  publish = ".next"
+  publish = "out"
 
 [build.environment]
   # Public address of the Convex backend (not a secret).
