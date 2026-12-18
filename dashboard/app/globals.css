@@ -51,25 +51,25 @@ body {
   max-width: 220px;
   white-space: normal;
 }
-.lp-map-title {
+.lp-map-card .lp-map-title {
   font-size: 13px;
   font-weight: 600;
   line-height: 1.3;
   color: var(--color-ink);
   margin: 0;
 }
-.lp-map-price {
+.lp-map-card .lp-map-price {
   margin: 2px 0 0;
   font-size: 13px;
   font-weight: 800;
   color: var(--color-brand);
 }
-.lp-map-place {
+.lp-map-card .lp-map-place {
   margin: 1px 0 0;
   font-size: 11px;
   color: var(--color-muted);
 }
-.lp-map-link {
+.lp-map-card .lp-map-link {
   display: inline-block;
   margin-top: 6px;
   font-size: 12px;
