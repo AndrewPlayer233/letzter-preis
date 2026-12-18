@@ -356,3 +356,15 @@ describe("model switch", () => {
 function listing(overrides: Partial<ListingInput>): ListingInput {
   return { ...simListing("case"), ...overrides };
 }
+
+describe("questionForTopic language", () => {
+  it("asks the user in English in the English demo, German by default", async () => {
+    const { questionForTopic } = await import("./signals.ts");
+    for (const topic of ["defect", "missing-part", "no-receipt", "no-test"] as const) {
+      const en = questionForTopic(topic, "en");
+      assert.doesNotMatch(en, /[äöüß]|Konsole|Rechnung|Fehlt/);
+      assert.notEqual(en, questionForTopic(topic));
+    }
+    assert.match(questionForTopic("defect"), /Konsole/);
+  });
+});

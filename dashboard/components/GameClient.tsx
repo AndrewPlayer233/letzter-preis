@@ -140,7 +140,9 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
   const percent = me.dealPrice && me.askingPrice ? Math.round((me.dealPrice / me.askingPrice) * 100) : null;
 
   const send = async (accept: boolean) => {
-    const p = Number(price.replace(",", "."));
+    // "1.200" / "1,200" / "1 200 €" are thousands, "99,50" is a decimal.
+    const cleaned = price.replace(/[€\s]/g, "");
+    const p = Number(/^\d{1,3}([.,]\d{3})+$/.test(cleaned) ? cleaned.replace(/[.,]/g, "") : cleaned.replace(",", "."));
     await reply({
       negotiationId: session.id,
       token: session.token,

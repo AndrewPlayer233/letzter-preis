@@ -43,7 +43,7 @@ export const state = query({
           percent: valid ? Math.round(((n.dealPrice as number) / (n.askingPrice as number)) * 100) : null,
         };
       })
-      .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1));
+      .sort((a, b) => (b.percent ?? -1) - (a.percent ?? -1) || (b.dealPrice ?? -1) - (a.dealPrice ?? -1));
     return {
       mode: settings?.mode ?? "ai",
       open: (settings?.mode ?? "ai") === "game" && roles.length > 0,

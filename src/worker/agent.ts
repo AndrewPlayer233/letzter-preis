@@ -610,8 +610,8 @@ async function run(raw: Task) {
     caption = ""; // no label on the picture while the agent is idle
     running = false;
   }
-  const next = (await client.query(api.agent.nextTask, { secret })) as Task | null;
-  if (next) void run(next);
+  const next = (await client.query(api.agent.nextTask, { secret }).catch(() => null)) as Task | null;
+  if (next && !running) void run(next);
 }
 
 // The browser window follows the Chrome panel's shape; when idle, a fresh picture
@@ -626,7 +626,7 @@ client.onUpdate(api.dashboard.chromeSize, {}, async (panel: Size | null) => {
   await page.setViewportSize(next).catch(() => {});
   clearTimeout(idleFrameTimer);
   idleFrameTimer = setTimeout(async () => {
-    if (running || !page.url().includes("willhaben.at")) return;
+    if (running || loggingIn || !page.url().includes("willhaben.at") || page.url().includes("/iad/myprofile")) return; // never the profile page
     try {
       await sendFrame(await captureFrame(page), page.url());
     } catch {

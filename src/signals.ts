@@ -37,7 +37,19 @@ export function detectQuestionTrigger(text: string): QuestionTopic | null {
   return null;
 }
 
-export function questionForTopic(topic: QuestionTopic): string {
+export function questionForTopic(topic: QuestionTopic, lang: "de" | "en" = "de"): string {
+  if (lang === "en") {
+    switch (topic) {
+      case "defect":
+        return "Does the console really work perfectly, or is something broken?";
+      case "missing-part":
+        return "Is anything missing that you need to use it?";
+      case "no-receipt":
+        return "Is there no receipt anymore?";
+      case "no-test":
+        return "Can the console be tested briefly at handover?";
+    }
+  }
   switch (topic) {
     case "defect":
       return "Funktioniert die Konsole wirklich einwandfrei, oder ist etwas defekt?";

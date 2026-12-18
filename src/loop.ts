@@ -5,7 +5,7 @@ import { type Lang, buildBuyerPrompt, phraseGuarded, type BuyerPrompt } from "./
 import { redactPii } from "./redact.ts";
 import type { PublicSellerTurn } from "./seller.ts";
 import type { Tactic } from "./tactics.ts";
-import { absorbClaims, detectScam, emptyClaims, type QuestionTopic, type SellerClaims } from "./signals.ts";
+import { absorbClaims, detectScam, emptyClaims, questionForTopic, type QuestionTopic, type SellerClaims } from "./signals.ts";
 
 // Up to 8 offers (holding a price counts as one): the agent keeps trying with different arguments.
 export const MAX_NEGOTIATION_ROUNDS = 8;
@@ -157,7 +157,7 @@ async function negotiateOne(input: {
     if (move.type === "ask") {
       questionsAsked += 1;
       askedTopics.push(move.topic);
-      const answer = await input.user.ask(move.question);
+      const answer = await input.user.ask(input.lang === "en" ? questionForTopic(move.topic, "en") : move.question);
       if (answer === null) {
         userTimedOut = true;
         sellerText = "";
