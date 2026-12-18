@@ -90,10 +90,28 @@ async function searchDirect(keyword: string): Promise<SearchHit[]> {
   return parseSearch(nextDataFromHtml(await res.text()));
 }
 
+// "Clear all" (or another mode) deletes the running job – then everything stops at once:
+// the page load in Chrome is cut, no listing is read on, no negotiation goes on.
+let jobGone = false;
+function stillThere() {
+  if (jobGone) throw new Gone();
+}
+function watchJob(taskId: string): () => void {
+  jobGone = false;
+  return client.onUpdate(api.agent.alive, { secret, taskId }, (alive: boolean | null) => {
+    if (alive !== false || jobGone) return;
+    jobGone = true;
+    console.log("  Dashboard cleared – stopping the job now.");
+    void page.goto("about:blank").catch(() => {}); // interrupts a running page load at once
+  });
+}
+
 /** Searches in the visible Chrome (the picture on the dashboard). */
 async function searchInChrome(keyword: string): Promise<SearchHit[]> {
   await page.goto(searchUrl(keyword), { waitUntil: "domcontentloaded", timeout: 25_000 });
+  stillThere();
   await page.waitForTimeout(1_000);
+  stillThere();
   try {
     return parseSearch(nextDataFromHtml(await page.content()));
   } catch {
@@ -110,6 +128,7 @@ const ENOUGH_HITS = 12;
  */
 async function search(main: string): Promise<SearchHit[]> {
   let hits = (await searchInChrome(main)).filter((h) => isRelevant(h.title, main));
+  stillThere();
   const general = generalQuery(main);
   if (hits.length < ENOUGH_HITS && general !== main) {
     const more = (await searchDirect(general).catch(() => [])).filter((h) => isRelevant(h.title, main));
@@ -124,6 +143,7 @@ type Rated = RatableHit & { url: string; skip: string | null };
 /** Opens a few of the listings in the visible Chrome, so you can watch the agent read. */
 async function showInChrome(list: readonly Rated[]) {
   for (const h of list) {
+    if (jobGone) return;
     caption = `Reading: ${h.title}`;
     try {
       await page.goto(h.url, { waitUntil: "domcontentloaded", timeout: 20_000 });
@@ -144,6 +164,7 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
 
   const chrome = showInChrome(toRead.slice(0, SHOW_IN_CHROME));
   const read = await mapLimit(toRead, READ_AT_ONCE, async (h) => {
+    stillThere(); // no further listing is read (and no Grok call made) once the dashboard is cleared
     let detail: ListingDetail | null = null;
     let steckbrief: Steckbrief | null = null;
     try {
@@ -239,6 +260,7 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
 
   const hooks: Hooks = {
     start: async (c, sellerName) => {
+      stillThere();
       const id = (await client.mutation(api.agent.startNegotiation, {
         secret,
         taskId: task._id,
@@ -251,6 +273,7 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
       return id;
     },
     line: async (id, line, prices) => {
+      stillThere(); // a cleared dashboard ends every AI negotiation at its next message
       await client.mutation(api.agent.addLine, { secret, negotiationId: id, line, ...prices });
     },
     finish: async (id, o) => {
@@ -532,9 +555,11 @@ async function run(raw: Task) {
   caption = `Searching willhaben for “${task.query}”`;
   console.log(`Job: ${task.product} (search “${task.query}”${task.wishes?.length ? ` · wishes: ${task.wishes.join(", ")}` : ""})`);
   const stop = streamFrames(page, sendFrame);
+  const unwatch = watchJob(task._id);
   try {
     await update(task._id, { status: "running", phase: "searching willhaben" });
     const hits = await search(task.query);
+    stillThere();
     // Safety and sorting-out from the search data (rules by Grok Build, points in code).
     const ratings = new Map(rateHits(hits, task.query).map((r) => [r.adId, r]));
     const rated = hits.map((h) => {
@@ -544,8 +569,10 @@ async function run(raw: Task) {
     await client.mutation(api.agent.saveListings, { secret, taskId: task._id, hits: rated });
     const candidates = rated.filter((h) => !h.skip).length;
     caption = `${hits.length} listings found · ${candidates} qualify`;
+    stillThere();
     await update(task._id, { phase: "looking at the results" });
     await scrollSlowly(page, 6);
+    stillThere();
     if (hits.length === 0) {
       await update(task._id, { status: "done", phase: "" });
       await say(`I couldn't find anything for “${task.product}” on willhaben right now. Want to phrase it differently?`, task._id);
@@ -570,7 +597,7 @@ async function run(raw: Task) {
     }
     console.log(`  ${hits.length} hits in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} requests blocked`);
   } catch (err) {
-    if (err instanceof Gone || !(await alive(task._id))) {
+    if (err instanceof Gone || jobGone || !(await alive(task._id))) {
       console.log("  Job aborted – the dashboard was restarted.");
     } else {
       console.error("  Search failed:", err instanceof Error ? err.message : err);
@@ -579,6 +606,7 @@ async function run(raw: Task) {
     }
   } finally {
     stop();
+    unwatch();
     caption = ""; // no label on the picture while the agent is idle
     running = false;
   }
