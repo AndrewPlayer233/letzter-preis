@@ -104,7 +104,8 @@ export function messageIsSendAllowed(
   if (/(?:\+43|\+49|0043|0049|0)\d[\d\s/()-]{6,}\d/.test(text)) return false;
   const smileys = text.match(/🙂/g);
   if (smileys && smileys.length > 1) return false;
-  if (prompt.discloseAssistant && !/KI-Assistent/i.test(text)) return false;
+  // Only an opening needs the disclosure; accepting is never the first message.
+  if (prompt.discloseAssistant && prompt.kind !== "accept" && !/KI-Assistent/i.test(text)) return false;
   if ((prompt.kind === "offer" || prompt.kind === "accept") && prompt.offerEuros !== null) {
     const euros = String(prompt.offerEuros);
     const re = new RegExp(`(?<![\\d.])${euros}(?:[.,]00)?(?!\\d)`);

@@ -84,7 +84,8 @@ export function absorbClaims(claims: SellerClaims, text: string): SellerClaims {
   const bought = text.match(/\bgekauft\s+(?:im|am)?\s*([A-Za-zäöüÄÖÜ]+\s+\d{4}|\d{1,2}\.\d{1,2}\.\d{4})/i);
   if (bought) next.purchaseDate = bought[1].trim();
   const reason = text.match(/\b(?:verkaufe|verkauf)\s+(?:sie|ihn|es|die konsole)?\s*(?:weil|da)\s+([^.]{3,80})/i);
-  if (reason) next.reasonForSale = reason[1].trim();
+  const because = reason ?? text.match(/\b(?:weil|da ich)\s+([^.]{3,80})/i);
+  if (because) next.reasonForSale = because[1].trim();
   if (detectSeriousDefect(text) && !next.defects.includes("defekt")) next.defects.push("defekt");
   if (SCRATCH.test(text) && !next.defects.includes("kratzer")) next.defects.push("kratzer");
   return next;

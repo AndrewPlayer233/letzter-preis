@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "tsc --noEmit -p . && node --test src",
+    "test": "tsc --noEmit -p . && node --test \"src/**/*.test.ts\"",
     "sim": "node src/sim.ts"
   },
   "devDependencies": {
