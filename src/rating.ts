@@ -38,9 +38,29 @@ const ACCESSORY =
 const CONSOLE =
   /\b(konsolen?|console|digital edition|disc edition|standard edition|slim|\d+\s*(gb|tb)|laufwerk|bundle|inkl\.?|mit \d)\b/i;
 
+// Things that name the console only because they fit it ("Faceplates für die PS5 Digital Edition").
+const FITS_A_CONSOLE = /\b(faceplates?|videospiel)\b|\bfür\s+(die\s+)?(sony\s+)?(playstation|ps)\s*\d/i;
+
 /** "Spiele ps5" or "DualSense Controller" – things for the console, not the console. */
 export function isAccessoryOnly(title: string): boolean {
+  if (FITS_A_CONSOLE.test(title)) return true;
   return ACCESSORY.test(title) && !CONSOLE.test(title);
+}
+
+/**
+ * Which candidates to read closely first: the ones whose price is closest to the budget
+ * (or, without one, to the market price) – real offers before 5 € games.
+ */
+export function pickForReading<T extends { price: number | null; skip: string | null }>(
+  items: readonly T[],
+  budget: number | undefined,
+  limit: number,
+): T[] {
+  const candidates = items.filter((i) => !i.skip);
+  const prices = candidates.map((i) => i.price).filter((p): p is number => p !== null).sort((a, b) => a - b);
+  const target = budget ?? prices[Math.floor(prices.length / 2)] ?? 0;
+  const distance = (i: T) => (i.price === null ? Infinity : Math.abs(i.price - target));
+  return [...candidates].sort((a, b) => distance(a) - distance(b) || (a.price ?? 0) - (b.price ?? 0)).slice(0, limit);
 }
 
 const SKIP_TEXT: Record<SkipReason, string> = {

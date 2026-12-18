@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isAccessoryOnly, rateHits, type RatableHit } from "./rating.ts";
+import { isAccessoryOnly, pickForReading, rateHits, type RatableHit } from "./rating.ts";
 
 const hit = (over: Partial<RatableHit> = {}): RatableHit => ({
   adId: over.adId ?? "1",
@@ -98,5 +98,37 @@ describe("safety after reading the listing page", () => {
     assert.equal(r.skip, "Onlinesperre");
     const res = rateHits([hit({ detail: { memberSince: "2020-01-01", activeAds: 2, description: "", reserved: true } })], "ps5", today)[0];
     assert.equal(res.skip, "Reserviert");
+  });
+});
+
+describe("games and faceplates", () => {
+  it("are accessories, even when the title names the console they fit", () => {
+    for (const t of [
+      "FIFA 2015 (2014) - Videospiel für PlayStation 4 / PS4 / PlayStation 5 / PS5",
+      "Ishin - Like a Dragon (2023) für PlayStation 4 / PS4 / PlayStation 5 / PS5",
+      "PS5 Digital Edition Faceplates Cosmic Red | Neuwertig | OVP",
+    ]) {
+      assert.equal(isAccessoryOnly(t), true, t);
+    }
+    assert.equal(isAccessoryOnly("PS5 Slim Digital Edition mit 2 Spielen"), false);
+  });
+});
+
+describe("what to read first", () => {
+  const c = (price: number | null, skip: string | null = null) => ({ adId: String(price), price, skip });
+  const all = [c(5), c(10), c(25), c(500), c(545), c(575), c(590), c(650), c(700), c(40, "Zubehör, keine Konsole")];
+
+  it("reads the listings closest to the budget first", () => {
+    assert.deepEqual(pickForReading(all, 380, 4).map((x) => x.price), [500, 545, 575, 590]);
+  });
+
+  it("without a budget, the ones closest to the market price", () => {
+    assert.deepEqual(pickForReading(all, undefined, 3).map((x) => x.price), [545, 575, 500]);
+  });
+
+  it("never reads sorted-out listings; no price goes last", () => {
+    const picked = pickForReading([...all, c(null)], 380, 20);
+    assert.equal(picked.some((x) => x.skip), false);
+    assert.equal(picked.at(-1)?.price, null);
   });
 });

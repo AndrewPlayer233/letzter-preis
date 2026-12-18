@@ -7,7 +7,7 @@ import { anyApi } from "convex/server";
 import { captureFrame, openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
 import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/viewport.ts";
 import { readListing, type JsonModel, type Steckbrief } from "../check.ts";
-import { rateHits, type RatableHit } from "../rating.ts";
+import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
@@ -98,10 +98,8 @@ async function showInChrome(list: readonly Rated[]) {
 /** Reads the cheapest candidates like a careful buyer, then rates everything again. */
 async function readClosely(task: Task, rated: readonly Rated[]) {
   await update(task._id, { phase: "liest die Inserate genau" });
-  const toRead = rated
-    .filter((h) => !h.skip)
-    .sort((a, b) => (a.price ?? Infinity) - (b.price ?? Infinity))
-    .slice(0, READ_LIMIT);
+  // Closest to the budget first (the budget itself never leaves this process).
+  const toRead = pickForReading(rated, task.budget, READ_LIMIT);
   await patch(task._id, toRead.map((h) => ({ adId: h.adId, checked: "pending" })));
 
   const chrome = showInChrome(toRead.slice(0, SHOW_IN_CHROME));
@@ -188,7 +186,7 @@ async function run(task: Task) {
       await say(`Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`);
     } else {
       await say(
-        `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die günstigsten genau.`,
+        `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die passendsten genau.`,
       );
       await readClosely(task, rated);
       await update(task._id, { status: "done", phase: "" });
