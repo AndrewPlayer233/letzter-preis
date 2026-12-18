@@ -28,6 +28,8 @@ const storage = {
   },
 };
 
+const PANE = { overflow: "hidden" } as const;
+
 /** The dashboard: every panel can be resized by dragging the handles; sizes are remembered. */
 export function Workspace() {
   const main = useDefaultLayout({ id: "lp-main", storage });
@@ -36,31 +38,31 @@ export function Workspace() {
 
   return (
     <Group orientation="horizontal" className="min-h-0 flex-1 p-4" {...main}>
-      <Pane id="chat" defaultSize="27" minSize="16" className="flex flex-col">
+      <Pane id="chat" defaultSize="27" minSize="16" className="flex flex-col" style={PANE}>
         <Chat />
       </Pane>
       <Handle direction="row" />
-      <Pane id="right" minSize="30" className="flex flex-col">
+      <Pane id="right" minSize="30" className="flex flex-col" style={PANE}>
         <Group orientation="vertical" className="min-h-0 flex-1" {...right}>
-          <Pane id="top" defaultSize="58" minSize="15" className="flex flex-col">
+          <Pane id="top" defaultSize="58" minSize="15" className="flex flex-col" style={PANE}>
             <Group orientation="horizontal" className="min-h-0 flex-1" {...top}>
-              <Pane id="map" defaultSize="42" minSize="10" className="flex flex-col">
+              <Pane id="map" defaultSize="42" minSize="10" className="flex flex-col" style={PANE}>
                 <Panel title="Karte" hint="Gefundene Inserate rund um dich" className="flex-1" />
               </Pane>
               <Handle direction="row" />
-              <Pane id="chrome" defaultSize="38" minSize="10" className="flex flex-col">
+              <Pane id="chrome" defaultSize="38" minSize="10" className="flex flex-col" style={PANE}>
                 <Panel title="Chrome" className="flex-1">
                   <ChromeView />
                 </Panel>
               </Pane>
               <Handle direction="row" />
-              <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col">
+              <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col" style={PANE}>
                 <Panel title="Rangliste" hint="Beste Deals zuerst" className="flex-1" />
               </Pane>
             </Group>
           </Pane>
           <Handle direction="column" />
-          <Pane id="deals" minSize="12" className="flex flex-col">
+          <Pane id="deals" minSize="12" className="flex flex-col" style={PANE}>
             <Panel title="Verhandlungen" className="flex-1">
               <Listings />
             </Panel>

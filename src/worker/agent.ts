@@ -4,7 +4,8 @@
 //   npm run agent -- --sichtbar (Chrome window visible, e.g. to accept cookies once)
 import { ConvexClient } from "convex/browser";
 import { anyApi } from "convex/server";
-import { openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
+import { captureFrame, openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
+import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/viewport.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
@@ -79,6 +80,27 @@ async function run(task: Task) {
   const next = (await client.query(api.agent.nextTask, { secret })) as Task | null;
   if (next) void run(next);
 }
+
+// The browser window follows the Chrome panel's shape; when idle, a fresh picture
+// in the new shape is sent right away so the panel never shows a stretched one.
+let viewport: Size = DEFAULT_VIEWPORT;
+let idleFrameTimer: ReturnType<typeof setTimeout> | undefined;
+client.onUpdate(api.dashboard.chromeSize, {}, async (panel: Size | null) => {
+  if (!panel) return;
+  const next = viewportFor(panel);
+  if (sameSize(next, viewport)) return;
+  viewport = next;
+  await page.setViewportSize(next).catch(() => {});
+  clearTimeout(idleFrameTimer);
+  idleFrameTimer = setTimeout(async () => {
+    if (running || !page.url().includes("willhaben.at")) return;
+    try {
+      await sendFrame(await captureFrame(page), page.url());
+    } catch {
+      // the next resize or job brings a new picture
+    }
+  }, 500);
+});
 
 client.onUpdate(api.agent.nextTask, { secret }, (task: Task | null) => {
   if (task && !running) void run(task);

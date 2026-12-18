@@ -38,6 +38,12 @@ export default defineSchema({
     publishedAt: v.union(v.string(), v.null()),
   }).index("by_task", ["taskId"]),
 
+  // Size of the Chrome panel on screen; the agent shapes its browser window to match.
+  chromeSize: defineTable({
+    width: v.number(),
+    height: v.number(),
+  }),
+
   // The latest picture of the agent's own Chrome window (one row, overwritten).
   frames: defineTable({
     image: v.string(),

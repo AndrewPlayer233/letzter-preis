@@ -1,5 +1,6 @@
 // The agent's own Chrome: separate profile, read-only network, willhaben only.
 import { chromium, type BrowserContext, type Page } from "playwright-core";
+import { DEFAULT_VIEWPORT } from "./viewport.ts";
 
 const READ_ONLY = new Set(["GET", "HEAD", "OPTIONS"]);
 
@@ -24,7 +25,7 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
   const context = await chromium.launchPersistentContext(opts.profileDir, {
     channel: "chrome",
     headless: !opts.visible,
-    viewport: { width: 1280, height: 1200 }, // tall, so the picture fills tall panels too
+    viewport: DEFAULT_VIEWPORT, // changed to the Chrome panel's shape as soon as the dashboard reports it
     locale: "de-AT",
   });
   let blocked = 0;
@@ -38,31 +39,10 @@ export async function openBrowser(opts: { profileDir: string; visible: boolean }
   return { context, page, blocked: () => blocked };
 }
 
-type Clip = { x: number; y: number; width: number; height: number };
-
-/**
- * The part of the page worth showing. willhaben puts its hits in a column of about 670 px,
- * with an often empty filter column on the left and ad space on the right – the picture
- * is cut to the hit column (or to the whole content column on pages without one).
- */
-export async function contentClip(page: Page): Promise<Clip | undefined> {
-  const viewport = page.viewportSize();
-  if (!viewport) return undefined;
-  const box = await page
-    .evaluate(() => {
-      const root = document.querySelector("#skip-to-content");
-      if (!root) return null;
-      for (const el of Array.from(root.querySelectorAll("div"))) {
-        const r = el.getBoundingClientRect();
-        if (r.width >= 500 && r.width <= 800 && r.left >= 150 && r.height > 800) return { x: r.left, width: r.width };
-      }
-      const r = root.getBoundingClientRect();
-      return r.width > 300 ? { x: r.left, width: r.width } : null;
-    })
-    .catch(() => null);
-  const x = Math.max(0, Math.round(box?.x ?? 0));
-  const width = Math.min(viewport.width - x, Math.round(box?.width ?? 970));
-  return { x, y: 0, width, height: viewport.height };
+/** One JPEG of what the agent's browser shows right now, as a data URL. */
+export async function captureFrame(page: Page): Promise<string> {
+  const jpeg = await page.screenshot({ type: "jpeg", quality: 55 });
+  return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
 }
 
 /** Sends a JPEG of the page every interval until stopped. */
@@ -73,9 +53,7 @@ export function streamFrames(page: Page, onFrame: (dataUrl: string, url: string)
     if (busy || stopped || page.isClosed()) return;
     busy = true;
     try {
-      const clip = page.url().includes("willhaben.at") ? await contentClip(page) : undefined;
-      const jpeg = await page.screenshot({ type: "jpeg", quality: 50, clip });
-      await onFrame(`data:image/jpeg;base64,${jpeg.toString("base64")}`, page.url());
+      await onFrame(await captureFrame(page), page.url());
     } catch {
       // a frame can fail while the page navigates; the next one will come
     } finally {
