@@ -1,4 +1,5 @@
 import { Chat } from "@/components/Chat";
+import { Panel } from "@/components/Panel";
 
 export default function Home() {
   return (
@@ -14,8 +15,18 @@ export default function Home() {
           Gehirn: Grok 4.7
         </span>
       </header>
-      <main className="mx-auto flex w-full max-w-3xl flex-1 flex-col overflow-hidden p-4 sm:p-6">
+
+      <main className="grid min-h-0 flex-1 grid-cols-[minmax(320px,400px)_1fr] gap-4 p-4">
         <Chat />
+
+        <div className="grid min-h-0 grid-rows-[3fr_2fr] gap-4">
+          <div className="grid min-h-0 grid-cols-[3fr_2fr_minmax(220px,1fr)] gap-4">
+            <Panel title="Karte" hint="Gefundene Inserate rund um dich" />
+            <Panel title="Chrome" hint="Live-Bild vom Browser des Agenten" />
+            <Panel title="Rangliste" hint="Beste Deals zuerst" />
+          </div>
+          <Panel title="Verhandlungen" hint="Eine Kachel pro Inserat mit dem Chatverlauf" />
+        </div>
       </main>
     </div>
   );
