@@ -4,6 +4,14 @@ import type { NextConfig } from "next";
 // so a static export is all Netlify needs to serve.
 const nextConfig: NextConfig = {
   output: "export",
+  turbopack: {
+    rules: {
+      "*.css": {
+        loaders: ["@tailwindcss/turbopack"],
+        as: "*.css",
+      },
+    },
+  },
 };
 
 export default nextConfig;
