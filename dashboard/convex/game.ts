@@ -70,17 +70,26 @@ export const state = query({
 
 /** Join the game: a role card for one of the real listings, with a secret floor. */
 export const join = mutation({
-  args: { nickname: v.string() },
-  handler: async (ctx, { nickname }) => {
+  // previousToken: the same phone playing again may keep its name.
+  args: { nickname: v.string(), previousToken: v.optional(v.string()) },
+  handler: async (ctx, { nickname, previousToken }) => {
     const settings = await ctx.db.query("settings").first();
     const task = await latestTask(ctx);
     if (settings?.mode !== "game" || !task) return { ok: false as const, reason: "Das Spiel ist gerade nicht offen." };
     const roles = await ctx.db.query("roles").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
     if (roles.length === 0) return { ok: false as const, reason: "Der Agent sucht noch – gleich geht's los!" };
-    const name = nickname.trim().replace(/\s+/g, " ").slice(0, 20) || "Gast";
-    const count = (await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect()).filter(
+    const name = nickname.trim().replace(/\s+/g, " ").slice(0, 20);
+    if (!name) return { ok: false as const, reason: "Bitte gib einen Spielnamen ein." };
+    const players = (await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect()).filter(
       (n) => n.kind === "human",
-    ).length;
+    );
+    // Every name only once per round (case and spaces do not matter) – except for the same phone playing again.
+    const key = (t: string) => t.toLocaleLowerCase("de").replace(/\s+/g, "");
+    const taken = players.filter((n) => key(n.sellerName) === key(name));
+    if (taken.some((n) => !previousToken || n.playerToken !== previousToken)) {
+      return { ok: false as const, reason: `„${name}“ spielt schon mit – nimm bitte einen anderen Namen.` };
+    }
+    const count = players.length;
     if (count >= 50) return { ok: false as const, reason: "Das Spiel ist voll." };
     const r = roles[count % roles.length];
     const card = ROLES[count % ROLES.length];

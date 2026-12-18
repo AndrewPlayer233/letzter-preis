@@ -8,6 +8,7 @@ import { euro } from "@/lib/display";
 
 type Session = { id: Id<"negotiations">; token: string };
 const KEY = "lp-player";
+const PREVIOUS = "lp-player-previous";
 
 function loadSession(): Session | null {
   try {
@@ -28,7 +29,12 @@ export function GameClient() {
   }, []);
   const save = (s: Session | null) => {
     if (s) window.localStorage.setItem(KEY, JSON.stringify(s));
-    else window.localStorage.removeItem(KEY);
+    else {
+      // Remember who we were, so "Nochmal spielen" may keep the same name.
+      const old = loadSession();
+      if (old) window.localStorage.setItem(PREVIOUS, old.token);
+      window.localStorage.removeItem(KEY);
+    }
     setSession(s);
   };
 
@@ -73,7 +79,8 @@ function Join({ onJoined }: { onJoined: (s: Session) => void }) {
         e.preventDefault();
         setBusy(true);
         setError(null);
-        const r = await join({ nickname: name });
+        const previousToken = window.localStorage.getItem(PREVIOUS) ?? undefined;
+        const r = await join({ nickname: name, ...(previousToken ? { previousToken } : {}) });
         setBusy(false);
         if (r.ok) onJoined({ id: r.negotiationId, token: r.token });
         else setError(r.reason);
