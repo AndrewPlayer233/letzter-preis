@@ -5,6 +5,7 @@ import { Group, Panel as Pane, Separator, useDefaultLayout } from "react-resizab
 import { Chat } from "./Chat";
 import { ChromeView } from "./ChromeView";
 import { Listings } from "./Listings";
+import { MapView } from "./MapView";
 import { Panel } from "./Panel";
 
 /** A drag handle between two panels; the line lights up on hover and while dragging. */
@@ -54,7 +55,9 @@ export function Workspace() {
           <Pane id="top" defaultSize="58" minSize="15" className="flex flex-col" style={PANE}>
             <Group orientation="horizontal" className="min-h-0 flex-1" {...top}>
               <Pane id="map" defaultSize="42" minSize="10" className="flex flex-col" style={PANE}>
-                <Panel title="Karte" hint="Gefundene Inserate rund um dich" className="flex-1" />
+                <Panel title="Karte" className="flex-1">
+                  <MapView />
+                </Panel>
               </Pane>
               <Handle direction="row" />
               <Pane id="chrome" defaultSize="38" minSize="10" className="flex flex-col" style={PANE}>
