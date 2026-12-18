@@ -67,3 +67,20 @@ export function parseSearch(nextData: unknown): SearchHit[] {
   }
   return hits;
 }
+
+// Words that mean the same product on willhaben ("ps5" is often written "Playstation 5").
+const SYNONYMS: Record<string, string[]> = {
+  ps5: ["ps5", "playstation 5", "playstation5", "ps 5"],
+  ps4: ["ps4", "playstation 4", "playstation4", "ps 4"],
+  playstation: ["playstation", "ps"],
+};
+
+const normalizeTitle = (s: string) => s.toLowerCase().replace(/[-_/]+/g, " ").replace(/\s+/g, " ");
+
+/** Drops hits whose title has nothing to do with the search words (ads from other categories). */
+export function isRelevant(title: string, keyword: string): boolean {
+  const t = normalizeTitle(title);
+  const words = normalizeTitle(keyword).split(" ").filter((w) => w.length > 1);
+  if (words.length === 0) return true;
+  return words.every((w) => (SYNONYMS[w] ?? [w]).some((alt) => t.includes(alt)));
+}

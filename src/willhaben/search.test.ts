@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { nextDataFromHtml, parseSearch, searchUrl } from "./search.ts";
+import { isRelevant, nextDataFromHtml, parseSearch, searchUrl } from "./search.ts";
 
 // Made-up listings in the shape of willhaben's search page (no real ads).
 function page(items: unknown[]) {
@@ -61,5 +61,18 @@ describe("willhaben search", () => {
   it("skips broken entries and fails loudly without data", () => {
     assert.deepEqual(parseSearch(nextDataFromHtml(page([{ id: "1" }]))), []);
     assert.throws(() => nextDataFromHtml("<html></html>"), /__NEXT_DATA__/);
+  });
+});
+
+describe("relevance", () => {
+  it("keeps hits that name the product, also in other spellings", () => {
+    assert.equal(isRelevant("Sony PlayStation 5 Digital Edition", "ps5"), true);
+    assert.equal(isRelevant("PS5 slim mit Laufwerk", "PS5 slim"), true);
+    assert.equal(isRelevant("Ps5 Controller AKTION", "ps5"), true);
+  });
+
+  it("drops ads that have nothing to do with the search", () => {
+    assert.equal(isRelevant("Vertikutierer Benzin Mr. GARDENER", "ps5"), false);
+    assert.equal(isRelevant("PS5 Disc Edition", "ps5 slim"), false);
   });
 });

@@ -5,7 +5,7 @@
 import { ConvexClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
-import { nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
+import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
   process.loadEnvFile(".env");
@@ -55,7 +55,7 @@ async function run(task: Task) {
   const stop = streamFrames(page, sendFrame);
   try {
     await update(task._id, { status: "running", phase: "sucht auf willhaben" });
-    const hits = await search(task);
+    const hits = (await search(task)).filter((h) => isRelevant(h.title, task.query));
     await client.mutation(api.agent.saveListings, { secret, taskId: task._id, hits });
     caption = `${hits.length} Inserate gefunden`;
     await update(task._id, { phase: "sieht sich die Treffer an" });

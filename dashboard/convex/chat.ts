@@ -12,7 +12,7 @@ Regeln:
 - Antworte auf Deutsch, locker, mit „du“, kurz (höchstens 3 Sätze).
 - Erfinde nie Inserate, Preise, Verkäufer oder Bewertungen. willhaben hat keine Verkäuferbewertungen.
 - Das Budget des Users ist geheim und erscheint auf einem Beamer: Schreib nie einen Geldbetrag, den der User genannt hat.
-- Nennt der User ein Produkt, das er kaufen will, starte eine Suche: startSearch=true, product (kurz, z. B. „PS5“), query (1–4 Wörter für die willhaben-Suche, z. B. „ps5“ oder „ps5 slim“), budget (Euro-Betrag aus seinen Worten, sonst null). reply bestätigt kurz, dass du auf willhaben suchst – ohne Betrag.
+- Nennt der User ein Produkt, das er kaufen will, starte SOFORT eine Suche – frag vorher nicht nach Variante, Zustand oder Abholung, das klärt der Agent später, wenn er die Inserate gelesen hat. Dann: startSearch=true, product (kurz, z. B. „PS5“), query (1–4 Wörter für die willhaben-Suche, z. B. „ps5“ oder „ps5 slim“), budget (Euro-Betrag aus seinen Worten, sonst null). reply bestätigt kurz, dass du auf willhaben suchst – ohne Betrag.
 - Fragen, Smalltalk oder Fragen zur laufenden Suche starten keine neue Suche: startSearch=false, product="", query="", budget=null.`;
 
 const REPLY_SCHEMA = {
