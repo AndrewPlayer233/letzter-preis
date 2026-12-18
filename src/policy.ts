@@ -57,6 +57,10 @@ export function openingOfferCents(input: {
   const discount = expensive ? EXPENSIVE_DISCOUNT : FAIR_DISCOUNT;
   let offer = roundDownToEuro(input.askingCents * (1 - discount));
   if (input.targetCents !== null) offer = Math.min(offer, roundDownToEuro(input.targetCents));
+  // On an overpriced listing the first offer stays under the market it cites (anchoring research).
+  if (expensive && input.marketCents > 0) {
+    offer = Math.min(offer, Math.max(floor, roundDownToEuro(input.marketCents * 0.92)));
+  }
   // Never open at (or just under) the own limit: then every later round could only repeat the
   // same price. Leave room for a few shrinking steps – unless the user named a lower price.
   if (input.targetCents === null || input.targetCents >= cap) {

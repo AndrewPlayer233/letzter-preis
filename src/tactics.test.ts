@@ -291,3 +291,10 @@ function prompt0() {
     { discloseAssistant: true, sellerText: "", listingTitle: "PS5", askingCents: 40_000 },
   );
 }
+
+describe("the opening never contradicts the market it cites", () => {
+  it("an overpriced listing (500 € asked, comparables around 380 €) opens under the market, not at 401 €", () => {
+    const open = openingOfferCents({ askingCents: 50_000, marketCents: 38_000, budgetCents: 45_000, targetCents: null });
+    assert.ok(open !== null && open <= 34_900 && open >= 30_000, `opening ${open}`);
+  });
+});

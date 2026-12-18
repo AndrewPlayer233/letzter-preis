@@ -119,7 +119,7 @@ describe("offers", () => {
       marketCents: 50_000,
       budgetCents: 70_000,
       targetCents: null,
-    }), 51_000);
+    }), 46_000); // 15 % under the asking price would be 510 €, but never above 92 % of the 500 € market it cites
   });
 
   it("follows a user target without going insultingly low or over the cap", () => {
