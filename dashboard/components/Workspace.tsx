@@ -1,0 +1,72 @@
+"use client";
+
+import { Group, Panel as Pane, Separator, useDefaultLayout } from "react-resizable-panels";
+import { Chat } from "./Chat";
+import { ChromeView } from "./ChromeView";
+import { Listings } from "./Listings";
+import { Panel } from "./Panel";
+
+/** A drag handle between two panels; the line lights up on hover and while dragging. */
+function Handle({ direction }: { direction: "row" | "column" }) {
+  const row = direction === "row";
+  return (
+    <Separator
+      className={`group relative flex flex-none items-center justify-center outline-none ${row ? "w-3 cursor-col-resize" : "h-3 cursor-row-resize"}`}
+    >
+      <span
+        className={`rounded-full bg-line transition-colors group-hover:bg-brand group-data-[separator=active]:bg-brand group-focus-visible:bg-brand ${row ? "h-10 w-1" : "h-1 w-10"}`}
+      />
+    </Separator>
+  );
+}
+
+// localStorage only exists in the browser, not while the static page is built.
+const storage = {
+  getItem: (key: string) => (typeof window === "undefined" ? null : window.localStorage.getItem(key)),
+  setItem: (key: string, value: string) => {
+    if (typeof window !== "undefined") window.localStorage.setItem(key, value);
+  },
+};
+
+/** The dashboard: every panel can be resized by dragging the handles; sizes are remembered. */
+export function Workspace() {
+  const main = useDefaultLayout({ id: "lp-main", storage });
+  const right = useDefaultLayout({ id: "lp-right", storage });
+  const top = useDefaultLayout({ id: "lp-top", storage });
+
+  return (
+    <Group orientation="horizontal" className="min-h-0 flex-1 p-4" {...main}>
+      <Pane id="chat" defaultSize="27" minSize="16" className="flex flex-col">
+        <Chat />
+      </Pane>
+      <Handle direction="row" />
+      <Pane id="right" minSize="30" className="flex flex-col">
+        <Group orientation="vertical" className="min-h-0 flex-1" {...right}>
+          <Pane id="top" defaultSize="58" minSize="15" className="flex flex-col">
+            <Group orientation="horizontal" className="min-h-0 flex-1" {...top}>
+              <Pane id="map" defaultSize="42" minSize="10" className="flex flex-col">
+                <Panel title="Karte" hint="Gefundene Inserate rund um dich" className="flex-1" />
+              </Pane>
+              <Handle direction="row" />
+              <Pane id="chrome" defaultSize="38" minSize="10" className="flex flex-col">
+                <Panel title="Chrome" className="flex-1">
+                  <ChromeView />
+                </Panel>
+              </Pane>
+              <Handle direction="row" />
+              <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col">
+                <Panel title="Rangliste" hint="Beste Deals zuerst" className="flex-1" />
+              </Pane>
+            </Group>
+          </Pane>
+          <Handle direction="column" />
+          <Pane id="deals" minSize="12" className="flex flex-col">
+            <Panel title="Verhandlungen" className="flex-1">
+              <Listings />
+            </Panel>
+          </Pane>
+        </Group>
+      </Pane>
+    </Group>
+  );
+}
