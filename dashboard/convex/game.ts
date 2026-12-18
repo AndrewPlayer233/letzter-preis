@@ -7,7 +7,7 @@ import type { Doc } from "./_generated/dataModel";
 // Everyone plays under the same rules: one real listing, the same goal, no secret floor.
 // Scoring is the share of the asking price, so it does not matter who got which listing.
 const GOAL =
-  "Verkaufe so teuer wie möglich! Der KI-Käufer will möglichst wenig zahlen. Gewertet wird, wie viel Prozent vom Inseratspreis du herausholst.";
+  "Sell as high as you can! The AI buyer wants to pay as little as possible. You're scored on what percentage of the asking price you get.";
 
 const token = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 36).toString(36)).join("");
 
@@ -15,8 +15,8 @@ const token = () => Array.from({ length: 32 }, () => Math.floor(Math.random() * 
 function scrub(text: string): string {
   return text
     .replace(/https?:\/\/\S+|\bwww\.\S+/gi, "[Link]")
-    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[E-Mail]")
-    .replace(/(?:\+|00)?\d[\d\s/()-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 ? "[Telefonnummer]" : m));
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[Email]")
+    .replace(/(?:\+|00)?\d[\d\s/()-]{6,}\d/g, (m) => (m.replace(/\D/g, "").length >= 7 ? "[Phone number]" : m));
 }
 
 async function latestTask(ctx: QueryCtx): Promise<Doc<"tasks"> | null> {
@@ -61,25 +61,25 @@ export const join = mutation({
   handler: async (ctx, { nickname, deviceId }) => {
     const settings = await ctx.db.query("settings").first();
     const task = await latestTask(ctx);
-    if (settings?.mode !== "game" || !task) return { ok: false as const, reason: "Das Spiel ist gerade nicht offen." };
+    if (settings?.mode !== "game" || !task) return { ok: false as const, reason: "The game isn't open right now." };
     const roles = await ctx.db.query("roles").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
-    if (roles.length === 0) return { ok: false as const, reason: "Der Agent sucht noch – gleich geht's los!" };
+    if (roles.length === 0) return { ok: false as const, reason: "The agent is still searching – starting any moment!" };
     const name = nickname.trim().replace(/\s+/g, " ").slice(0, 20);
-    if (!name) return { ok: false as const, reason: "Bitte gib einen Spielnamen ein." };
+    if (!name) return { ok: false as const, reason: "Please enter a player name." };
     const players = (await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect()).filter(
       (n) => n.kind === "human",
     );
     // One game per phone and round – that is fair for everyone.
     if (deviceId && players.some((n) => n.deviceId === deviceId)) {
-      return { ok: false as const, reason: "Du hast in dieser Runde schon gespielt – jeder hat einen Versuch." };
+      return { ok: false as const, reason: "You've already played this round – everyone gets one try." };
     }
     // Every name only once per round (case and spaces do not matter).
     const key = (t: string) => t.toLocaleLowerCase("de").replace(/\s+/g, "");
     if (players.some((n) => key(n.sellerName) === key(name))) {
-      return { ok: false as const, reason: `„${name}“ spielt schon mit – nimm bitte einen anderen Namen.` };
+      return { ok: false as const, reason: `“${name}” is already playing – please pick another name.` };
     }
     const count = players.length;
-    if (count >= 50) return { ok: false as const, reason: "Das Spiel ist voll." };
+    if (count >= 50) return { ok: false as const, reason: "The game is full." };
     const r = roles[count % roles.length];
     const playerToken = token();
     const id = await ctx.db.insert("negotiations", {
@@ -145,13 +145,13 @@ export const reply = mutation({
     const raw = text.trim().slice(0, 400);
     const cleanPrice = price !== undefined && Number.isFinite(price) && price > 0 && price < 100_000 ? Math.round(price) : null;
     const yes = accept === true && n.lastOffer !== null;
-    const shown = yes ? raw || `Passt, ${n.lastOffer} € – Deal!` : raw || (cleanPrice ? `Ich kann ${cleanPrice} € machen.` : "…");
+    const shown = yes ? raw || `OK, ${n.lastOffer} € – deal!` : raw || (cleanPrice ? `I can do ${cleanPrice} €.` : "…");
     await ctx.db.patch(negotiationId, {
       lines: [...n.lines, { role: "seller", text: scrub(shown) }],
       awaiting: "buyer",
       sellerAsk: yes ? n.lastOffer : (cleanPrice ?? n.sellerAsk),
       // The agent reads the raw words (it has to see a scam link to catch it).
-      pendingReply: { text: yes ? raw || "Passt, Deal!" : raw || shown, price: yes ? n.lastOffer : cleanPrice, accept: yes },
+      pendingReply: { text: yes ? raw || "OK, deal!" : raw || shown, price: yes ? n.lastOffer : cleanPrice, accept: yes },
     });
     return { ok: true as const };
   },

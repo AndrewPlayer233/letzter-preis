@@ -24,13 +24,13 @@ export function GamePanel() {
         {/* The SVG comes from the qrcode library, built from our own address only. */}
         <div className="aspect-square w-full [&>svg]:h-full [&>svg]:w-full" dangerouslySetInnerHTML={{ __html: svg }} />
       </div>
-      <p className="mt-2 text-center text-xs font-bold text-ink">Scannen & Verkäufer werden</p>
+      <p className="mt-2 text-center text-xs font-bold text-ink">Scan & become a seller</p>
       <p className="truncate text-center text-[11px] text-muted">{url.replace(/^https?:\/\//, "")}</p>
       <p className="mt-1 text-center text-[11px] text-muted">
-        {state?.open ? `${state.players} spielen mit` : "Öffnet, sobald der Agent Inserate gefunden hat."}
+        {state?.open ? `${state.players} playing` : "Opens once the agent has found listings."}
       </p>
 
-      <h3 className="mt-3 text-xs font-bold uppercase tracking-wide text-muted">Bestenliste · Schlag die KI</h3>
+      <h3 className="mt-3 text-xs font-bold uppercase tracking-wide text-muted">Leaderboard · Beat the AI</h3>
       {state && state.leaderboard.length > 0 ? (
         <ol className="mt-1.5 space-y-1">
           {state.leaderboard.map((p, i) => (
@@ -43,16 +43,16 @@ export function GamePanel() {
                 {p.percent !== null
                   ? `${p.percent} % · ${euro(p.dealPrice)}`
                   : p.status === "scam"
-                    ? "Scam erkannt 😄"
+                    ? "Scam detected 😄"
                     : p.status === "running" || p.status === "waiting"
-                        ? "verhandelt …"
-                        : "kein Deal"}
+                        ? "negotiating …"
+                        : "no deal"}
               </span>
             </li>
           ))}
         </ol>
       ) : (
-        <p className="mt-1.5 text-xs text-muted">Noch niemand – sei die/der Erste!</p>
+        <p className="mt-1.5 text-xs text-muted">No one yet – be the first!</p>
       )}
     </div>
   );

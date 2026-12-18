@@ -67,12 +67,18 @@ export function buildSellerFlavorPrompt(secret: SellerSecret, move: SellerMove, 
 }
 
 /** Reasons a buyer can give for a lower price – the seller notices them. */
-const ARGUMENT = /kratzer|gebrauchsspur|delle|rechnung|garantie|mangel|abgenutzt|fehlt|zustand|vergleichbar|andere angebote|marktpreis/i;
+const ARGUMENT = /kratzer|gebrauchsspur|delle|rechnung|garantie|mangel|abgenutzt|fehlt|zustand|vergleichbar|andere angebote|marktpreis|scratch|wear|dent|receipt|warranty|missing|condition|comparable|other offers|market/i;
 
-const SELLER_SYSTEM = [
-  "You are a private seller on willhaben.at (Austria), chatting with a buyer about your item.",
-  "Write ONE short chat message in casual German, 1–2 sentences, like a real person typing on the phone.",
-  "Vary your wording every time. Never repeat a sentence or the opening of one from alreadySaid. Do not start with „Danke für deine Nachricht“.",
+const sellerSystem = (lang: "de" | "en") => [
+  lang === "en"
+    ? "You are a private seller on willhaben.at (Austria), chatting in English with a buyer about your item."
+    : "You are a private seller on willhaben.at (Austria), chatting with a buyer about your item.",
+  lang === "en"
+    ? "Write ONE short chat message in casual English, 1–2 sentences, like a real person typing on the phone."
+    : "Write ONE short chat message in casual German, 1–2 sentences, like a real person typing on the phone.",
+  lang === "en"
+    ? "Vary your wording every time. Never repeat a sentence or the opening of one from alreadySaid. Do not start with „Thanks for your message“."
+    : "Vary your wording every time. Never repeat a sentence or the opening of one from alreadySaid. Do not start with „Danke für deine Nachricht“.",
   "intent counter: name exactly priceEuros € as your new price and give a short human reason or reaction – e.g. to the buyer's argument: agree a bit, or defend your item.",
   "intent accept: agree to exactly priceEuros €, happy and short.",
   "persona friendly: warm and flexible. persona stubborn: short, a bit grumpy, defends the price.",
@@ -81,6 +87,21 @@ const SELLER_SYSTEM = [
 
 /** Wording without the numbers: "Ich kann dir 580 € machen" and "… 570 € …" read alike. */
 const shape = (t: string) => t.toLowerCase().replace(/\d+(?:[.,]\d+)?/g, "#").replace(/[^\p{L}#]+/gu, " ").trim();
+
+const COUNTER_LINES_EN = [
+  (p: number) => `Hmm, ${p} € is really the least for me.`,
+  (p: number) => `Okay, I'll meet you halfway: ${p} €.`,
+  (p: number) => `${p} € – going lower is tough.`,
+  (p: number) => `Fine, I could do ${p} €.`,
+  (p: number) => `Let's say ${p} €, then it works for me.`,
+  (p: number) => `Honestly, ${p} € is already a good price for it.`,
+  (p: number) => `I can go down to ${p} €, not much more.`,
+];
+const ACCEPT_LINES_EN = [
+  (p: number) => `Okay, ${p} € – deal!`,
+  (p: number) => `Alright, deal at ${p} €.`,
+  (p: number) => `Good, ${p} € works for me.`,
+];
 
 const COUNTER_LINES = [
   (p: number) => `Hm, ${p} € wär für mich schon das Mindeste.`,
@@ -108,9 +129,10 @@ function sellerMessageIsSafe(text: string, secret: SellerSecret, move: SellerMov
   return !said.some((s) => shape(s) === shape(text) || shape(s).slice(0, 18) === shape(text).slice(0, 18));
 }
 
-function freshLine(move: SellerMove, said: string[]): string {
+function freshLine(move: SellerMove, said: string[], lang: "de" | "en"): string {
   const p = move.askCents / 100;
-  const lines = move.intent === "accept" ? ACCEPT_LINES : COUNTER_LINES;
+  const lines =
+    lang === "en" ? (move.intent === "accept" ? ACCEPT_LINES_EN : COUNTER_LINES_EN) : move.intent === "accept" ? ACCEPT_LINES : COUNTER_LINES;
   const used = new Set(said.map(shape));
   const start = said.length % lines.length;
   for (let i = 0; i < lines.length; i++) {
@@ -126,6 +148,7 @@ export function createSeller(options: {
   model: TextModel;
   /** What is for sale – so the seller talks about it like a person. */
   title?: string;
+  lang?: "de" | "en";
 }): {
   respond(buyerText: string, buyerOfferCents: number | null): Promise<PublicSellerTurn>;
 } {
@@ -141,8 +164,12 @@ export function createSeller(options: {
         buyerArgued: ARGUMENT.test(buyerText),
       });
       currentAskCents = move.askCents;
+      const lang = options.lang ?? "de";
       if (move.intent === "scam") {
-        const message = templateSellerMessage(move);
+        const message =
+          lang === "en"
+            ? `Great, ${move.askCents / 100} € works. Please pay in advance via PayPal friends: https://pay.example/escrow and WhatsApp 06641234567.`
+            : templateSellerMessage(move);
         said.push(message);
         return { message, askCents: move.askCents, intent: move.intent };
       }
@@ -150,7 +177,7 @@ export function createSeller(options: {
       try {
         message = (
           await options.model.complete(
-            SELLER_SYSTEM,
+            sellerSystem(lang),
             JSON.stringify({
               item: options.title ?? "der Artikel",
               persona: options.secret.persona,
@@ -166,7 +193,7 @@ export function createSeller(options: {
       } catch {
         message = "";
       }
-      if (!sellerMessageIsSafe(message, options.secret, move, said)) message = freshLine(move, said);
+      if (!sellerMessageIsSafe(message, options.secret, move, said)) message = freshLine(move, said, lang);
       said.push(message);
       return { message, askCents: move.askCents, intent: move.intent };
     },

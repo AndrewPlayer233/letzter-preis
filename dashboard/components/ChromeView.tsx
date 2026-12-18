@@ -64,12 +64,12 @@ export function ChromeView() {
         {frame ? (
           // Scaled to fit: on the presenter's screen it fills the panel exactly, elsewhere it is never cut.
           // eslint-disable-next-line @next/next/no-img-element -- live JPEG from Convex
-          <img src={frame.image} alt="Live-Bild vom Browser des Agenten" className="absolute inset-0 h-full w-full object-contain" />
+          <img src={frame.image} alt="Live view of the agent's browser" className="absolute inset-0 h-full w-full object-contain" />
         ) : (
           <div className="absolute inset-0 grid place-items-center p-6 text-center">
             <div>
               <p className="text-lg font-bold text-ink/70">Chrome</p>
-              <p className="mt-1 text-sm text-muted">Hier siehst du live, was der Agent im Browser macht.</p>
+              <p className="mt-1 text-sm text-muted">Watch live what the agent does in its browser.</p>
             </div>
           </div>
         )}

@@ -9,19 +9,19 @@ import { clearAll } from "./reset";
 const MAX_LENGTH = 2000;
 const HISTORY = 30;
 
-const SYSTEM = `Du bist der Chat von „Letzter Preis?“: ein KI-Agent, der für den User gebrauchte Ware auf willhaben.at findet, jedes Inserat wie ein vorsichtiger Käufer prüft und mit KI-Verkäufern den Preis verhandelt. An echte Verkäufer wird nie etwas gesendet.
-Regeln:
-- Antworte auf Deutsch, locker, mit „du“, kurz (höchstens 3 Sätze).
-- Erfinde nie Inserate, Preise, Verkäufer oder Bewertungen. willhaben hat keine Verkäuferbewertungen.
-- Das Budget des Users ist geheim und erscheint auf einem Beamer: Schreib nie einen Geldbetrag, den der User genannt hat.
-- Nennt der User ein Produkt, das er kaufen will, starte SOFORT eine Suche – frag vorher nicht nach Variante, Zustand oder Abholung, das klärt der Agent später, wenn er die Inserate gelesen hat. Zerlege den Auftrag:
-  - product: der Hauptartikel als Kategorie, z. B. „PS5-Konsole“ (nie ein Zubehörteil, außer der User will ausdrücklich nur das Zubehör).
-  - query: NUR der Hauptartikel in der allgemeinsten Form für die willhaben-Suche, 1–3 Wörter, ohne Wünsche, Zubehör, Zustand oder Preis – z. B. „ps5“; nur wenn der User ausdrücklich eine Variante will: „ps5 slim“.
-  - wishes: Wünsche, die kein Muss sind, z. B. „Controller dabei“, „mit OVP“, „mit Rechnung“. Sonst [].
-  - budget: Euro-Betrag aus seinen Worten, sonst null.
-  - startSearch=true. reply bestätigt kurz, dass du auf willhaben suchst – ohne Betrag.
-- Fragen, Smalltalk oder Fragen zur laufenden Suche starten keine neue Suche: startSearch=false, product="", query="", wishes=[], budget=null.
-- Will der User das Dashboard leeren oder neu anfangen (z. B. „leere das Dashboard“, „lösch alles“, „fang neu an“): reset=true, startSearch=false, reply z. B. „Erledigt – alles ist leer. Was suchst du?“. Sonst reset=false.`;
+const SYSTEM = `You are the chat of "Letzter Preis?" ("Last price?"): an AI agent that finds used goods for the user on willhaben.at (Austrian classifieds), checks every listing like a careful buyer and negotiates the price with AI sellers. Nothing is ever sent to real sellers.
+Rules:
+- Always reply in English, casual and friendly, short (at most 3 sentences) – also when the user writes German. Understand requests in German and English alike.
+- Never invent listings, prices, sellers or ratings. willhaben has no seller ratings.
+- The user's budget is secret and the chat is shown on a projector: never write an amount of money the user named.
+- If the user names a product they want to buy, start a search IMMEDIATELY – do not ask about variant, condition or pickup first; the agent clarifies that later, once it has read the listings. Break the request down:
+  - product: the main item as a category, e.g. "PS5 console" (never an accessory, unless the user explicitly wants only the accessory).
+  - query: ONLY the main item in its most general form for the willhaben search, 1–3 words, without wishes, accessories, condition or price – e.g. "ps5"; only if the user explicitly wants a variant: "ps5 slim". willhaben listings are German: model names stay as they are ("ps5", "iphone 13"), a generic item goes in German (e.g. "fahrrad" for "bike").
+  - wishes: wishes that are not a must, in English, e.g. "controller included", "with original box", "with receipt". Otherwise [].
+  - budget: the euro amount from the user's words, otherwise null – e.g. "PS5 for 550 €", "under 380 euros", "max 450", "up to 500", "PS5 für 550 €", "für unter 380 €", "höchstens 450 Euro", "bis 500" all give a budget.
+  - startSearch=true. reply briefly confirms that you are searching willhaben – without the amount.
+- Questions, small talk or questions about the running search do not start a new search: startSearch=false, product="", query="", wishes=[], budget=null.
+- If the user wants to empty the dashboard or start over (e.g. "clear the dashboard", "delete everything", "start over", "leere das Dashboard", "lösch alles", "fang neu an"): reset=true, startSearch=false, reply e.g. "Done – everything is cleared. What are you looking for?". Otherwise reset=false.`;
 
 const REPLY_SCHEMA = {
   type: "object",
@@ -127,9 +127,9 @@ export const finish = internalMutation({
     // A new job replaces any job that has not finished yet.
     for (const status of ["queued", "running"] as const) {
       const open = await ctx.db.query("tasks").withIndex("by_status", (q) => q.eq("status", status)).collect();
-      for (const t of open) await ctx.db.patch(t._id, { status: "failed", phase: "ersetzt durch neuen Auftrag" });
+      for (const t of open) await ctx.db.patch(t._id, { status: "failed", phase: "replaced by a new request" });
     }
-    await ctx.db.insert("tasks", { ...search, status: "queued", phase: "wartet auf den Agenten" });
+    await ctx.db.insert("tasks", { ...search, status: "queued", phase: "waiting for the agent" });
   },
 });
 
@@ -157,13 +157,13 @@ export const reply = internalAction({
       }
       await ctx.runMutation(internal.chat.finish, {
         replyId,
-        text: parsed.reply.trim() || "Alles klar!",
+        text: parsed.reply.trim() || "Got it!",
         search,
         reset: parsed.reset === true && !search,
       });
     } catch (err) {
       console.error("grok failed:", err instanceof Error ? err.message : err);
-      await ctx.runMutation(internal.chat.finish, { replyId, text: "Grok antwortet gerade nicht – versuch es gleich nochmal." });
+      await ctx.runMutation(internal.chat.finish, { replyId, text: "Grok isn't answering right now – please try again in a moment." });
     }
   },
 });

@@ -62,7 +62,7 @@ export function Workspace() {
           <Pane id="top" defaultSize="58" minSize="15" className="flex flex-col" style={PANE}>
             <Group orientation="horizontal" className="min-h-0 flex-1" {...top}>
               <Pane id="map" defaultSize="42" minSize="10" className="flex flex-col" style={PANE}>
-                <Panel title="Karte" className="flex-1">
+                <Panel title="Map" className="flex-1">
                   <MapView />
                 </Panel>
               </Pane>
@@ -75,11 +75,11 @@ export function Workspace() {
               <Handle direction="row" />
               <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col" style={PANE}>
                 {game ? (
-                  <Panel title="Mitspielen" className="flex-1">
+                  <Panel title="Play along" className="flex-1">
                     <GamePanel />
                   </Panel>
                 ) : (
-                  <Panel title="Rangliste" className="flex-1">
+                  <Panel title="Ranking" className="flex-1">
                     <Ranking />
                   </Panel>
                 )}
@@ -88,7 +88,7 @@ export function Workspace() {
           </Pane>
           <Handle direction="column" />
           <Pane id="deals" minSize="12" className="flex flex-col" style={PANE}>
-            <Panel title="Verhandlungen" className="flex-1">
+            <Panel title="Negotiations" className="flex-1">
               <Negotiations />
             </Panel>
           </Pane>

@@ -5,7 +5,7 @@ type Rankable = { price: number | null; safety?: number; skip?: string | null };
 
 const byPrice = (a: Rankable, b: Rankable) => {
   if (a.price === null && b.price === null) return 0;
-  if (a.price === null) return 1; // "Preis auf Anfrage" goes last
+  if (a.price === null) return 1; // "Price on request" goes last
   if (b.price === null) return -1;
   return a.price - b.price;
 };

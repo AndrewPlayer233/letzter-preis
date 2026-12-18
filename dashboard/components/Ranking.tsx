@@ -3,12 +3,12 @@
 import { useQuery } from "convex/react";
 import { useState } from "react";
 import { api } from "@/convex/_generated/api";
-import { euro, SAFETY_STYLE } from "@/lib/display";
+import { euro, SAFETY_STYLE, safetyText } from "@/lib/display";
 import { rank, sortedOut, type SortKey } from "@/lib/ranking";
 
 const SORTS: { key: SortKey; label: string }[] = [
-  { key: "price", label: "Preis" },
-  { key: "safety", label: "Sicherheit" },
+  { key: "price", label: "Price" },
+  { key: "safety", label: "Safety" },
 ];
 
 /** Best listings first – by price or by safety. Sorted-out listings stay visible below, with the reason. */
@@ -27,7 +27,7 @@ export function Ranking() {
       asking: l.price,
       deal,
       price: deal ?? l.price,
-      skip: l.skip ?? (n?.status === "scam" ? "Scam erkannt (Vorkasse/Link)" : null),
+      skip: l.skip ?? (n?.status === "scam" ? "Scam detected (prepayment/link)" : null),
     };
   });
 
@@ -35,8 +35,8 @@ export function Ranking() {
     return (
       <div className="grid flex-1 place-items-center p-6 text-center">
         <div>
-          <p className="text-lg font-bold text-ink/70">Rangliste</p>
-          <p className="mt-1 text-sm text-muted">Beste Inserate zuerst – nach Preis oder Sicherheit.</p>
+          <p className="text-lg font-bold text-ink/70">Ranking</p>
+          <p className="mt-1 text-sm text-muted">Best listings first – by price or safety.</p>
         </div>
       </div>
     );
@@ -52,7 +52,7 @@ export function Ranking() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center gap-2 px-3 pt-3">
-        <div role="tablist" aria-label="Sortieren nach" className="flex rounded-lg bg-canvas p-0.5">
+        <div role="tablist" aria-label="Sort by" className="flex rounded-lg bg-canvas p-0.5">
           {SORTS.map((s) => (
             <button
               key={s.key}
@@ -67,7 +67,7 @@ export function Ranking() {
             </button>
           ))}
         </div>
-        <span className="ml-auto text-xs text-muted">{ranked.length} in Frage</span>
+        <span className="ml-auto text-xs text-muted">{ranked.length} candidates</span>
       </div>
 
       <ol className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
@@ -101,7 +101,7 @@ export function Ranking() {
                   )}
                   {l.safetyLabel && (
                     <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ring-1 ${SAFETY_STYLE[l.safetyLabel]}`}>
-                      {l.safetyLabel} · {l.safety}
+                      {safetyText(l.safetyLabel)} · {l.safety}
                     </span>
                   )}
                 </div>
@@ -116,12 +116,12 @@ export function Ranking() {
         ))}
 
         {unread > 0 && (
-          <li className="px-1 pt-1 text-[11px] text-muted">{unread} weitere noch nicht genau gelesen</li>
+          <li className="px-1 pt-1 text-[11px] text-muted">{unread} more not read closely yet</li>
         )}
         {out.length > 0 && (
           <li className="pt-1">
             <details className="rounded-xl border border-dashed border-line p-2 text-xs text-muted">
-              <summary className="cursor-pointer font-semibold">{out.length} aussortiert</summary>
+              <summary className="cursor-pointer font-semibold">{out.length} filtered out</summary>
               <ul className="mt-1.5 space-y-1">
                 {out.map((l) => (
                   <li key={l._id} className="flex items-center justify-between gap-2">

@@ -21,7 +21,7 @@ export function ConfirmDialog({
         <p className="mt-2 text-sm leading-relaxed text-ink/80">{text}</p>
         <div className="mt-5 flex justify-end gap-2">
           <button onClick={onCancel} className="rounded-lg px-4 py-2 text-sm font-bold text-muted hover:bg-canvas">
-            Abbrechen
+            Cancel
           </button>
           <button onClick={onConfirm} autoFocus className="rounded-lg bg-brand px-4 py-2 text-sm font-bold text-white">
             {confirmLabel}

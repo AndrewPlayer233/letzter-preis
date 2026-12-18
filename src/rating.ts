@@ -64,11 +64,11 @@ export function pickForReading<T extends { price: number | null; skip: string | 
 }
 
 const SKIP_TEXT: Record<SkipReason, string> = {
-  defective: "Laut Titel defekt",
-  reserved: "Reserviert",
-  locked: "Onlinesperre",
-  "wrong-product": "Zubehör, keine Konsole",
-  "scam-listing": "Vorkasse oder nur Überweisung",
+  defective: "Defective per the title",
+  reserved: "Reserved",
+  locked: "Online ban",
+  "wrong-product": "Accessory, not a console",
+  "scam-listing": "Prepayment or bank transfer only",
 };
 
 function median(values: number[]): number | null {
@@ -81,14 +81,14 @@ function median(values: number[]): number | null {
 const GAME = /\b(spiele?|games?|videospiel)\b|\bfür\s+(die\s+)?(sony\s+)?(playstation|ps)\s*\d/i;
 const CONSOLE_WANTED = /\b(ps\d|playstation|xbox|switch|konsole|console|wii|gameboy)\b/i;
 
-/** "Spiel, keine Konsole" or "Zubehör, keine Konsole" – what the listing is instead of the main item. */
+/** "Game, not a console" or "Accessory, not a console" – what the listing is instead of the main item. */
 const GEAR =
   /\b(controller|dualsense|headset|halter|ladestation|hülle|huelle|skin|cover|faceplates?|fernbedienung|kamera|lenkrad|portal|vr2?|ständer|staender|tasche)\b/i;
 
 function notTheItem(title: string, query: string): string {
-  const what = CONSOLE_WANTED.test(query) ? "keine Konsole" : "nicht der gesuchte Artikel";
-  if (GEAR.test(title)) return `Zubehör, ${what}`; // a wheel "für PS5" is gear, not a game
-  return GAME.test(title) ? `Spiel, ${what}` : `Zubehör, ${what}`;
+  const what = CONSOLE_WANTED.test(query) ? "not a console" : "not the wanted item";
+  if (GEAR.test(title)) return `Accessory, ${what}`; // a wheel "für PS5" is gear, not a game
+  return GAME.test(title) ? `Game, ${what}` : `Accessory, ${what}`;
 }
 
 function skipFor(hit: RatableHit, query: string, grokSkip: SkipReason | null): string | null {
@@ -96,7 +96,7 @@ function skipFor(hit: RatableHit, query: string, grokSkip: SkipReason | null): s
   const wantsAccessory = ACCESSORY.test(query);
   if (grokSkip === "wrong-product") {
     const isPro = /\bpro\b/i.test(hit.title);
-    if (isPro && !wantsPro) return "PS5 Pro statt PS5";
+    if (isPro && !wantsPro) return "PS5 Pro instead of PS5";
     if (!isPro && !wantsAccessory) return notTheItem(hit.title, query);
     return null;
   }
@@ -134,7 +134,7 @@ export function rateHits(hits: readonly RatableHit[], query: string, today = new
   const first = hits.map((h) => {
     let skip = skipFor(h, query, evaluate(h, null).skipReason);
     if (!skip && h.steckbrief?.verdict === "reject") {
-      skip = `Laut Beschreibung: ${h.steckbrief.rejectReason ?? "passt nicht"}`;
+      skip = `Per description: ${h.steckbrief.rejectReason ?? "doesn't fit"}`;
     }
     return { h, skip };
   });
@@ -146,49 +146,50 @@ export function rateHits(hits: readonly RatableHit[], query: string, today = new
     let score = BASE;
     if (h.paylivery) {
       score += 20;
-      reasons.push("Käuferschutz über PayLivery");
+      reasons.push("Buyer protection via PayLivery");
     }
     if (!h.isPrivate) {
       score += 10;
-      reasons.push("Händler (Gewährleistung)");
+      reasons.push("Dealer (warranty)");
     }
     if (warnings.includes("no-photos")) {
       score -= 25;
-      reasons.push("Keine Fotos");
+      reasons.push("No photos");
     } else if (h.photoCount >= 3) {
       score += 10;
-      reasons.push(`${h.photoCount} Fotos`);
+      reasons.push(`${h.photoCount} photos`);
     }
     if (warnings.includes("price-below-60")) {
       score -= 35;
-      reasons.push("Verdächtig günstig (unter 60 % vom Marktpreis)");
+      reasons.push("Suspiciously cheap (under 60 % of the market price)");
     }
     const since = h.detail?.memberSince;
     if (since && warnings.includes("new-account")) {
       score -= 20;
-      reasons.push(`Neues Konto (seit ${since.slice(8, 10)}.${since.slice(5, 7)}.${since.slice(0, 4)})`);
+      reasons.push(`New account (since ${since.slice(8, 10)}.${since.slice(5, 7)}.${since.slice(0, 4)})`);
     } else if (since && Date.parse(today) - Date.parse(since) >= 2 * 365 * 86_400_000) {
       score += 5;
-      reasons.push(`Mitglied seit ${since.slice(0, 4)}`);
+      reasons.push(`Member since ${since.slice(0, 4)}`);
     }
     if (h.isPrivate && warnings.includes("too-many-ads")) {
       score -= 10;
-      reasons.push(`Viele Anzeigen (${h.detail?.activeAds}) für privat`);
+      reasons.push(`Many ads (${h.detail?.activeAds}) for a private seller`);
     }
     const sb = h.steckbrief;
     if (sb?.receipt === "ja") {
       score += 5;
-      reasons.push("Rechnung/Garantie laut Text");
+      reasons.push("Receipt/warranty per the text");
     }
     const met = sb?.wishesMet ?? [];
     if (met.length > 0) {
       score += Math.min(10, met.length * 5);
-      reasons.push(`Wunsch erfüllt: ${met.join(", ")}`);
+      reasons.push(`Wish met: ${met.join(", ")}`);
     }
-    const flaws = (sb?.flaws ?? []).filter((f) => !/nur optisch/i.test(f));
+    // A scratch that is only cosmetic is no flaw (Grok marks it "cosmetic only"; older readings "nur optisch").
+    const flaws = (sb?.flaws ?? []).filter((f) => !/cosmetic only|nur optisch/i.test(f));
     if (flaws.length > 0) {
       score -= Math.min(20, flaws.length * 10);
-      reasons.push(`Mängel: ${flaws.join(", ")}`);
+      reasons.push(`Flaws: ${flaws.join(", ")}`);
     }
     const safety = skip ? Math.min(clamp(score), 15) : clamp(score);
     return { adId: h.adId, safety, label: labelFor(safety), reasons, skip };

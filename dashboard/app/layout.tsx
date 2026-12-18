@@ -7,12 +7,12 @@ const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakart
 
 export const metadata: Metadata = {
   title: "Letzter Preis?",
-  description: "Ein KI-Agent, der gebrauchte Ware auf willhaben findet und den Preis verhandelt.",
+  description: "An AI agent that finds second-hand items on willhaben and negotiates the price.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="de" className={jakarta.variable}>
+    <html lang="en" className={jakarta.variable}>
       <body>
         <ConvexClientProvider>{children}</ConvexClientProvider>
       </body>

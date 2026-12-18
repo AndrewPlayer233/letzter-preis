@@ -25,7 +25,7 @@ try {
 const convexUrl = process.env.CONVEX_URL;
 const secret = process.env.AGENT_SECRET;
 if (!convexUrl || !secret) {
-  console.error("CONVEX_URL und AGENT_SECRET fehlen in .env");
+  console.error("CONVEX_URL and AGENT_SECRET are missing in .env");
   process.exit(1);
 }
 
@@ -124,7 +124,7 @@ type Rated = RatableHit & { url: string; skip: string | null };
 /** Opens a few of the listings in the visible Chrome, so you can watch the agent read. */
 async function showInChrome(list: readonly Rated[]) {
   for (const h of list) {
-    caption = `Liest: ${h.title}`;
+    caption = `Reading: ${h.title}`;
     try {
       await page.goto(h.url, { waitUntil: "domcontentloaded", timeout: 20_000 });
       await page.waitForTimeout(700);
@@ -137,7 +137,7 @@ async function showInChrome(list: readonly Rated[]) {
 
 /** Reads the cheapest candidates like a careful buyer, then rates everything again. */
 async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candidate & { skip: string | null })[]> {
-  await update(task._id, { phase: "liest die Inserate genau" });
+  await update(task._id, { phase: "reading the listings closely" });
   // Closest to the budget first (the budget itself never leaves this process).
   const toRead = pickForReading(rated, task.budget, READ_LIMIT);
   await patch(task._id, toRead.map((h) => ({ adId: h.adId, checked: "pending" })));
@@ -157,7 +157,7 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
         description: detail.description,
       });
     } catch (err) {
-      console.error(`  konnte „${h.title}“ nicht lesen:`, err instanceof Error ? err.message : err);
+      console.error(`  could not read “${h.title}”:`, err instanceof Error ? err.message : err);
     }
     await patch(task._id, [
       {
@@ -195,13 +195,13 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
   const best = ratings.filter((r) => !r.skip).sort((a, b) => b.safety - a.safety)[0];
   const okCount = read.filter((r) => r.steckbrief).length;
   const out = newlyOut.length
-    ? `${newlyOut.length} sortiere ich zusätzlich aus: ${newlyOut
+    ? `I also sorted out ${newlyOut.length}: ${newlyOut
         .slice(0, 3)
-        .map((r) => `„${titles.get(r.adId)}“ (${r.skip})`)
+        .map((r) => `“${titles.get(r.adId)}” (${r.skip})`)
         .join(", ")}.`
-    : "Keins musste ich zusätzlich aussortieren.";
+    : "No more had to be sorted out.";
   await say(
-    `Ich habe ${okCount} Inserate genau gelesen. ${out}${best ? ` Am sichersten wirkt „${titles.get(best.adId)}“ (${best.safety}/100).` : ""}`,
+    `I read ${okCount} listings closely. ${out}${best ? ` The safest looks like “${titles.get(best.adId)}” (${best.safety}/100).` : ""}`,
     task._id,
   );
   const skipOf = new Map(ratings.map((r) => [r.adId, r.skip]));
@@ -227,14 +227,14 @@ const median = (xs: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
 
-/** Mode "KI-Verkäufer": an AI seller plays each of the best listings; the agent negotiates with all at once. */
+/** Mode "AI sellers": an AI seller plays each of the best listings; the agent negotiates with all at once. */
 async function negotiate(task: Task, listings: readonly (Candidate & { skip: string | null })[]) {
   const candidates = pickForReading(listings, task.budget, NEGOTIATE_WITH).filter((c) => c.price !== null);
   if (candidates.length === 0) return;
   const market = median(listings.filter((l) => !l.skip && l.price !== null).map((l) => l.price as number));
   const budget = task.budget ?? market; // without a budget, the market price is the limit
-  await update(task._id, { phase: "verhandelt mit den Verkäufern" });
-  caption = `Verhandelt mit ${candidates.length} Verkäufern gleichzeitig`;
+  await update(task._id, { phase: "negotiating with the sellers" });
+  caption = `Negotiating with ${candidates.length} sellers at once`;
   await sendFrame(await captureFrame(page), page.url()).catch(() => {});
 
   const hooks: Hooks = {
@@ -281,21 +281,21 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
     .sort((a, b) => (a.o.dealPrice as number) - (b.o.dealPrice as number));
   const scams = outcomes.filter((o) => o.status === "scam").length;
   const best = deals[0];
-  console.log(`  Verhandlungen: ${deals.length} Deals, ${scams} Scams, ${outcomes.length - deals.length - scams} ohne Einigung`);
+  console.log(`  Negotiations: ${deals.length} deals, ${scams} scams, ${outcomes.length - deals.length - scams} without agreement`);
   await say(
     best
-      ? `Fertig verhandelt: ${deals.length} ${deals.length === 1 ? "Deal" : "Deals"}${scams ? `, ${scams} Scam erkannt` : ""}. Bester Deal: „${best.c.title}“ für ${best.o.dealPrice} € statt ${best.c.price} €. Gesendet wurde an echte Verkäufer nichts – das waren KI-Verkäufer.`
-      : `Fertig verhandelt – leider kein Deal in deinem Rahmen${scams ? `, aber ${scams} Scam erkannt` : ""}. Magst du das Budget anpassen?`,
+      ? `Done negotiating: ${deals.length} ${deals.length === 1 ? "deal" : "deals"}${scams ? `, ${scams} ${scams === 1 ? "scam" : "scams"} detected` : ""}. Best deal: “${best.c.title}” for ${best.o.dealPrice} € instead of ${best.c.price} €. Nothing was sent to real sellers – those were AI sellers.`
+      : `Done negotiating – unfortunately no deal within your range${scams ? `, but ${scams} ${scams === 1 ? "scam" : "scams"} detected` : ""}. Want to adjust the budget?`,
     task._id,
   );
 }
 
-/** Mode "Live-Spiel": the best listings become role cards; people join by QR code. */
+/** Mode "live game": the best listings become role cards; people join by QR code. */
 async function openGame(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
   const open = read.filter((l) => !l.skip && l.price !== null);
   const picks = pickForReading(open, task.budget, 6);
   if (picks.length === 0) {
-    await say("Für ein Live-Spiel habe ich gerade keine passenden Inserate gefunden. Magst du etwas anderes suchen?", task._id);
+    await say("I couldn't find suitable listings for a live game right now. Want to search for something else?", task._id);
     await update(task._id, { status: "done", phase: "" });
     return;
   }
@@ -316,9 +316,9 @@ async function openGame(task: Task, read: readonly (Candidate & { skip: string |
       };
     }),
   });
-  await update(task._id, { phase: "Live-Spiel: wartet auf Verkäufer per QR-Code" });
+  await update(task._id, { phase: "live game: waiting for sellers via QR code" });
   await say(
-    `Das Live-Spiel ist offen! Scannt den QR-Code und werdet Verkäufer von einem der ${picks.length} echten Inserate. Wer den höchsten Anteil vom Inseratspreis aus mir herausholt, gewinnt – jeder hat einen Versuch. 😄`,
+    `The live game is open! Scan the QR code and become the seller of one of the ${picks.length} real listings. Whoever gets the highest share of the asking price out of me wins – everyone gets one try. 😄`,
     task._id,
   );
 }
@@ -348,18 +348,18 @@ const REPLY_POLL_MS = 60_000;
 const INBOX_URL = "https://www.willhaben.at/iad/myprofile/chat";
 const REPLY_WAIT_MS = 60 * 60_000; // a real seller may take a while
 
-/** One message to a real seller: the agent sends it at once – unless "Stopp" was pressed. */
+/** One message to a real seller: the agent sends it at once – unless "Stop" was pressed. */
 async function sendToSeller(id: string, title: string, url: string, text: string, offer: number | null) {
   const state = (await client.mutation(api.agent.autoSend, { secret, negotiationId: id, text, offer })) as string;
   if (state === "gone") throw new Gone();
   if (state !== "send") throw new Discarded(); // stopped in the dashboard
   const conv = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as { url: string | null } | null;
   const target = conv?.url ?? url; // answers go into the chat once there is one
-  console.log(`  Echt: sende Nachricht („${title}“)`);
-  const result = await withChrome(`Schreibt dem Verkäufer: ${title}`, () => sendApprovedMessage(page, target, text)).catch(
-    (err) => ({ ok: false, note: `Fehler beim Senden – nichts bestätigt (${err instanceof Error ? err.message : "unbekannt"}).`, conversationUrl: null }),
+  console.log(`  Real: sending message (“${title}”)`);
+  const result = await withChrome(`Writing to the seller: ${title}`, () => sendApprovedMessage(page, target, text)).catch(
+    (err) => ({ ok: false, note: `Error while sending – nothing confirmed (${err instanceof Error ? err.message : "unknown"}).`, conversationUrl: null }),
   );
-  console.log(`  Echt: ${result.ok ? "gesendet" : "nicht gesendet"} – ${result.note}`);
+  console.log(`  Real: ${result.ok ? "sent" : "not sent"} – ${result.note}`);
   await client.mutation(api.agent.markSent, {
     secret,
     negotiationId: id,
@@ -370,7 +370,7 @@ async function sendToSeller(id: string, title: string, url: string, text: string
   if (!result.ok) throw new SendFailed();
 }
 
-/** Mode "Echt": the agent negotiates with real sellers until a deal – every message after your click. */
+/** Mode "real": the agent negotiates with real sellers until a deal – every message after your click. */
 async function negotiateReal(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
   const open = read.filter((l) => !l.skip && l.price !== null);
   const picks = pickForReading(open, task.budget, 3);
@@ -378,8 +378,8 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
   const budget = task.budget ?? market;
   await say(
     picks.length
-      ? `Ich schreibe jetzt ${picks.length} echten Verkäufern über dein willhaben-Konto, lese ihre Antworten im willhaben-Chat und verhandle selbst bis zum Deal. „Stopp“ oben hält mich sofort an.`
-      : "Für echte Verkäufer habe ich gerade kein passendes Inserat gefunden – deshalb schreibe ich niemandem.",
+      ? `I'm now writing to ${picks.length} real sellers from your willhaben account, reading their answers in the willhaben chat and negotiating on my own until there's a deal. “Stop” at the top halts me immediately.`
+      : "I couldn't find a suitable listing for real sellers right now – so I'm not writing to anyone.",
     task._id,
   );
   for (const p of picks) {
@@ -412,7 +412,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
                 if (!conv) throw new Gone();
                 // The chat of this listing if willhaben showed one after sending, else the inbox overview.
                 const where = conv.url ?? INBOX_URL;
-                const reply = await withChrome(`Liest den willhaben-Chat: ${p.title}`, () =>
+                const reply = await withChrome(`Reading the willhaben chat: ${p.title}`, () =>
                   readSellerReply(page, model, { url: where, title: p.title, known: conv.lines }),
                 ).catch(() => null);
                 if (reply) {
@@ -430,7 +430,7 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
               } | null;
               if (!conv) return;
               const alreadySent = conv.lines.some((l) => l.role === "buyer" && l.text === last?.text);
-              if (last?.role === "buyer" && !alreadySent && o.walkReason !== "Keine Antwort vom Verkäufer") {
+              if (last?.role === "buyer" && !alreadySent && o.walkReason !== "No answer from the seller" && o.walkReason !== "Keine Antwort vom Verkäufer") {
                 await sendToSeller(id, p.title, p.url, last.text, o.dealPrice);
               }
               const after = (await client.query(api.agent.conversationOf, { secret, negotiationId: id })) as {
@@ -444,14 +444,14 @@ async function negotiateReal(task: Task, read: readonly (Candidate & { skip: str
                 walkReason: o.walkReason,
                 lines: after?.lines ?? conv.lines,
               });
-              if (o.status === "deal") await say(`Deal mit dem echten Verkäufer von „${p.title}“: ${o.dealPrice} €. Jetzt nur noch Übergabe oder Versand ausmachen – im willhaben-Chat.`, task._id);
+              if (o.status === "deal") await say(`Deal with the real seller of “${p.title}”: ${o.dealPrice} €. Now just arrange pickup or shipping – in the willhaben chat.`, task._id);
             },
-            ask: (question) => askHost(id, `Echter Verkäufer („${p.title}“): ${question}`),
+            ask: (question) => askHost(id, `Real seller (“${p.title}”): ${question}`),
           },
         });
       } catch (err) {
         if (!(err instanceof Gone || err instanceof Discarded || err instanceof SendFailed)) {
-          console.error(`  Echt-Verhandlung „${p.title}“ abgebrochen:`, err instanceof Error ? err.message : err);
+          console.error(`  Real negotiation “${p.title}” aborted:`, err instanceof Error ? err.message : err);
         }
       }
     })();
@@ -474,10 +474,11 @@ const playing = new Set<string>();
 async function playWithHuman(n: Waiting) {
   if (!(await client.mutation(api.agent.claimHuman, { secret, negotiationId: n._id }).catch(() => false))) return;
   const asking = n.askingPrice ?? n.market;
-  console.log(`  Live-Spiel: ${n.sellerName} verkauft „${n.title}“`);
+  console.log(`  Live game: ${n.sellerName} is selling “${n.title}”`);
   try {
     const outcome = await negotiateWithHuman({
       listing: { adId: n.adId, title: n.title, askingPrice: asking, leverage: n.leverage ?? [] },
+      lang: "en", // the live game is played by an international audience
       budget: n.budget ?? n.market, // without a budget, the market price is the limit
       marketPrice: n.market,
       buyerModel: textModel,
@@ -503,12 +504,12 @@ async function playWithHuman(n: Waiting) {
             walkReason: o.walkReason,
             lines: o.lines,
           }),
-        ask: (question) => askHost(n._id, `${n.sellerName} („${n.title}“): ${question}`),
+        ask: (question) => askHost(n._id, `${n.sellerName} (“${n.title}”): ${question}`),
       },
     });
-    console.log(`  Live-Spiel: ${n.sellerName} → ${outcome.status}${outcome.dealPrice ? ` ${outcome.dealPrice} €` : ""}`);
+    console.log(`  Live game: ${n.sellerName} → ${outcome.status}${outcome.dealPrice ? ` ${outcome.dealPrice} €` : ""}`);
   } catch (err) {
-    if (!(err instanceof Gone)) console.error(`  Live-Spiel mit ${n.sellerName} abgebrochen:`, err instanceof Error ? err.message : err);
+    if (!(err instanceof Gone)) console.error(`  Live game with ${n.sellerName} aborted:`, err instanceof Error ? err.message : err);
   }
 }
 
@@ -528,11 +529,11 @@ async function run(raw: Task) {
   const started = Date.now();
   // The job works with the main item only; wishes stay wishes (a plus, never a filter).
   const task: Task = { ...raw, query: mainQuery(raw.query, raw.product) };
-  caption = `Sucht auf willhaben nach „${task.query}“`;
-  console.log(`Auftrag: ${task.product} (Suche „${task.query}“${task.wishes?.length ? ` · Wünsche: ${task.wishes.join(", ")}` : ""})`);
+  caption = `Searching willhaben for “${task.query}”`;
+  console.log(`Job: ${task.product} (search “${task.query}”${task.wishes?.length ? ` · wishes: ${task.wishes.join(", ")}` : ""})`);
   const stop = streamFrames(page, sendFrame);
   try {
-    await update(task._id, { status: "running", phase: "sucht auf willhaben" });
+    await update(task._id, { status: "running", phase: "searching willhaben" });
     const hits = await search(task.query);
     // Safety and sorting-out from the search data (rules by Grok Build, points in code).
     const ratings = new Map(rateHits(hits, task.query).map((r) => [r.adId, r]));
@@ -542,15 +543,15 @@ async function run(raw: Task) {
     });
     await client.mutation(api.agent.saveListings, { secret, taskId: task._id, hits: rated });
     const candidates = rated.filter((h) => !h.skip).length;
-    caption = `${hits.length} Inserate gefunden · ${candidates} kommen in Frage`;
-    await update(task._id, { phase: "sieht sich die Treffer an" });
+    caption = `${hits.length} listings found · ${candidates} qualify`;
+    await update(task._id, { phase: "looking at the results" });
     await scrollSlowly(page, 6);
     if (hits.length === 0) {
       await update(task._id, { status: "done", phase: "" });
-      await say(`Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`, task._id);
+      await say(`I couldn't find anything for “${task.product}” on willhaben right now. Want to phrase it differently?`, task._id);
     } else {
       await say(
-        `Ich habe ${hits.length} Inserate zu „${task.product}“ gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Jetzt lese ich die passendsten genau.`,
+        `I found ${hits.length} listings for “${task.product}” – ${candidates} qualify, I sorted out ${hits.length - candidates} (accessories, defective, reserved …). Now I'm reading the best matches closely.`,
         task._id,
       );
       if (!(await alive(task._id))) throw new Gone();
@@ -567,14 +568,14 @@ async function run(raw: Task) {
         await update(task._id, { status: "done", phase: "" });
       }
     }
-    console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);
+    console.log(`  ${hits.length} hits in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} requests blocked`);
   } catch (err) {
     if (err instanceof Gone || !(await alive(task._id))) {
-      console.log("  Auftrag abgebrochen – das Dashboard wurde neu gestartet.");
+      console.log("  Job aborted – the dashboard was restarted.");
     } else {
-      console.error("  Suche fehlgeschlagen:", err instanceof Error ? err.message : err);
-      await update(task._id, { status: "failed", phase: "Suche fehlgeschlagen" }).catch(() => {});
-      await say("Die Suche auf willhaben hat gerade nicht geklappt – ich versuche es gleich nochmal, wenn du mir schreibst.", task._id).catch(() => {});
+      console.error("  Search failed:", err instanceof Error ? err.message : err);
+      await update(task._id, { status: "failed", phase: "search failed" }).catch(() => {});
+      await say("The willhaben search didn't work just now – I'll try again as soon as you write to me.", task._id).catch(() => {});
     }
   } finally {
     stop();
@@ -633,7 +634,7 @@ async function checkLogin() {
     const ok = (await loggedIn(page)) && (await pause(1_500), await loggedIn(page));
     await page.goto("about:blank").catch(() => {}); // the profile page does not stay open
     await client.mutation(api.agent.setLogin, { secret, state: ok ? "ok" : "no" }).catch(() => {});
-    console.log(`willhaben: ${ok ? "angemeldet" : "nicht angemeldet"}`);
+    console.log(`willhaben: ${ok ? "logged in" : "not logged in"}`);
   }, false);
 }
 
@@ -646,7 +647,7 @@ async function loginWindow() {
     await browser.context.close().catch(() => {});
     const win = await openBrowser({ profileDir: PROFILE, visible: true, unlocked: true });
     await client.mutation(api.agent.setLogin, { secret, state: "open" }).catch(() => {});
-    console.log("willhaben: Anmeldefenster offen (evtl. in der Taskleiste) – bitte dort selbst einloggen, 10 Minuten Zeit");
+    console.log("willhaben: login window open (maybe in the taskbar) – please log in there yourself, you have 10 minutes");
     await win.page.goto(MY_PROFILE, { waitUntil: "domcontentloaded" }).catch(() => {});
     await win.page.bringToFront().catch(() => {});
     const until = Date.now() + 10 * 60_000;
@@ -677,7 +678,7 @@ async function loginWindow() {
   }, false);
   loggingIn = false;
   await client.mutation(api.agent.setLogin, { secret, state: ok ? "ok" : "failed" }).catch(() => {});
-  console.log(`willhaben: ${ok ? "angemeldet ✓" : "Anmeldung nicht erkannt"}`);
+  console.log(`willhaben: ${ok ? "logged in ✓" : "login not detected"}`);
 }
 
 client.onUpdate(api.agent.loginRequest, { secret }, (state: string | null) => {
@@ -685,8 +686,8 @@ client.onUpdate(api.agent.loginRequest, { secret }, (state: string | null) => {
 });
 void checkLogin();
 
-console.log(`Agent verbunden mit ${convexUrl}`);
-console.log(`Chrome läuft ${visible ? "sichtbar" : "im Hintergrund"} · nur Lesen, nur willhaben · Strg+C beendet`);
+console.log(`Agent connected to ${convexUrl}`);
+console.log(`Chrome runs ${visible ? "visibly" : "in the background"} · read only, willhaben only · Ctrl+C quits`);
 
 process.on("SIGINT", async () => {
   await client.close();

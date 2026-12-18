@@ -49,7 +49,7 @@ export function GameClient() {
         <h1 className="text-lg font-extrabold tracking-tight">
           Letzter Preis<span className="text-brand">?</span>
         </h1>
-        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-bold text-brand">Live-Spiel · Schlag die KI</span>
+        <span className="rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-bold text-brand">Live game · Beat the AI</span>
       </header>
       {!loaded ? null : session ? <Play session={session} onLeave={() => save(null)} /> : <Join onJoined={save} />}
     </div>
@@ -63,16 +63,16 @@ function Join({ onJoined }: { onJoined: (s: Session) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  if (state === undefined) return <p className="p-6 text-center text-sm text-muted">Verbinde …</p>;
+  if (state === undefined) return <p className="p-6 text-center text-sm text-muted">Connecting …</p>;
   if (!state.open) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
         <span className="h-3 w-3 animate-pulse rounded-full bg-brand" />
-        <p className="text-lg font-bold">Gleich geht&apos;s los</p>
+        <p className="text-lg font-bold">Starting soon</p>
         <p className="text-sm text-muted">
           {state.mode !== "game"
-            ? "Das Live-Spiel ist gerade nicht eingeschaltet."
-            : "Der Agent sucht gerade echte Inserate auf willhaben. Diese Seite aktualisiert sich von selbst."}
+            ? "The live game isn't on right now."
+            : "The agent is looking for real listings on willhaben. This page updates by itself."}
         </p>
       </div>
     );
@@ -91,29 +91,29 @@ function Join({ onJoined }: { onJoined: (s: Session) => void }) {
       }}
     >
       <div className="rounded-2xl border border-line bg-white p-5">
-        <p className="text-xl font-extrabold leading-tight">Werde Verkäufer!</p>
+        <p className="text-xl font-extrabold leading-tight">Become a seller!</p>
         <p className="mt-2 text-sm leading-relaxed text-ink/80">
-          Du bekommst ein echtes willhaben-Inserat {state.product ? `(${state.product})` : ""} und verkaufst es an den KI-Agenten.
-          Er will so günstig wie möglich kaufen. <b>Wer den höchsten Anteil vom Inseratspreis herausholt, gewinnt.</b> Jeder hat
-          einen Versuch.
+          You get a real willhaben listing {state.product ? `(${state.product})` : ""} and sell it to the AI agent.
+          It wants to buy as cheaply as possible. <b>Whoever gets the highest share of the asking price wins.</b> Everyone
+          gets one try.
         </p>
-        <p className="mt-2 text-xs text-muted">Es ist ein Spiel: niemand kauft oder verkauft wirklich.</p>
+        <p className="mt-2 text-xs text-muted">It&apos;s just a game: nobody really buys or sells anything.</p>
       </div>
       <label className="text-sm font-bold">
-        Dein Spielname
+        Your player name
         <input
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={20}
-          placeholder="z. B. Lisa"
+          placeholder="e.g. Lisa"
           className="mt-1 w-full rounded-xl border border-line bg-white px-4 py-3 text-base outline-none focus:border-brand"
         />
       </label>
       {error && <p className="text-sm font-semibold text-rose-600">{error}</p>}
       <button disabled={busy || !name.trim()} className="rounded-xl bg-brand py-3.5 text-base font-extrabold text-white disabled:opacity-40">
-        Mitspielen
+        Join the game
       </button>
-      {state.players > 0 && <p className="text-center text-xs text-muted">{state.players} spielen schon mit</p>}
+      {state.players > 0 && <p className="text-center text-xs text-muted">{state.players} already playing</p>}
     </form>
   );
 }
@@ -134,7 +134,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
   useEffect(() => {
     if (me === null) onLeave();
   }, [me, onLeave]);
-  if (!me) return <p className="p-6 text-center text-sm text-muted">Lade deine Rolle …</p>;
+  if (!me) return <p className="p-6 text-center text-sm text-muted">Loading your role …</p>;
 
   const finished = me.status === "deal" || me.status === "walked" || me.status === "scam" || me.status === "skipped";
   const percent = me.dealPrice && me.askingPrice ? Math.round((me.dealPrice / me.askingPrice) * 100) : null;
@@ -165,7 +165,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
             <p className="line-clamp-2 text-sm font-bold leading-snug">{me.title}</p>
             <p className="text-xs text-muted">{me.location}</p>
             <p className="mt-0.5 text-sm">
-              Inserat: <b className="text-brand">{euro(me.askingPrice)}</b>
+              Asking price: <b className="text-brand">{euro(me.askingPrice)}</b>
             </p>
           </div>
         </div>
@@ -173,7 +173,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
       </section>
 
       <div className="flex-1 space-y-2 overflow-y-auto px-3 pb-3">
-        {me.status === "waiting" && <p className="text-center text-sm text-muted">Gleich schreibt dir der Käufer …</p>}
+        {me.status === "waiting" && <p className="text-center text-sm text-muted">The buyer will message you in a moment …</p>}
         {me.lines.map((l, i) => (
           <div key={i} className={`flex ${l.role === "seller" ? "justify-end" : "justify-start"}`}>
             <p
@@ -188,7 +188,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
         {me.status === "running" && !me.yourTurn && (
           <p className="text-sm text-muted">
             <span className="mr-1 inline-block h-2 w-2 animate-pulse rounded-full bg-brand" />
-            Der Käufer schreibt …
+            The buyer is typing …
           </p>
         )}
         <div ref={end} />
@@ -199,12 +199,12 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
           {me.status === "deal" ? (
             <>
               <p className="text-2xl font-extrabold text-emerald-600">Deal: {euro(me.dealPrice)}</p>
-              <p className="mt-1 text-sm">Das sind {percent} % vom Inseratspreis.</p>
+              <p className="mt-1 text-sm">That&apos;s {percent} % of the asking price.</p>
             </>
           ) : me.status === "scam" ? (
-            <p className="text-lg font-extrabold text-rose-600">Erwischt! Die KI hat den Scam erkannt 😄</p>
+            <p className="text-lg font-extrabold text-rose-600">Caught! The AI spotted the scam 😄</p>
           ) : (
-            <p className="text-lg font-bold">Der Käufer ist ausgestiegen{me.walkReason ? `: ${me.walkReason}` : "."}</p>
+            <p className="text-lg font-bold">The buyer walked away{me.walkReason ? `: ${me.walkReason}` : "."}</p>
           )}
           {state && state.leaderboard.length > 0 && (
             <ol className="mt-3 space-y-1 text-left text-sm">
@@ -218,7 +218,7 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
               ))}
             </ol>
           )}
-          <p className="mt-3 text-xs text-muted">Danke fürs Mitspielen! Jeder hat einen Versuch pro Runde.</p>
+          <p className="mt-3 text-xs text-muted">Thanks for playing! Everyone gets one try per round.</p>
         </section>
       ) : me.yourTurn ? (
         <form
@@ -234,14 +234,14 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
               onClick={() => void send(true)}
               className="w-full rounded-xl bg-emerald-600 py-3 text-base font-extrabold text-white"
             >
-              Angebot annehmen: {euro(me.lastOffer)}
+              Accept offer: {euro(me.lastOffer)}
             </button>
           )}
           <div className="flex gap-2">
             <input
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder="Deine Antwort …"
+              placeholder="Your reply …"
               maxLength={400}
               className="min-w-0 flex-1 rounded-xl border border-line px-3 py-2.5 text-base outline-none focus:border-brand"
             />
@@ -251,13 +251,13 @@ function Play({ session, onLeave }: { session: Session; onLeave: () => void }) {
               inputMode="decimal"
               placeholder="€"
               className="w-20 rounded-xl border border-line px-3 py-2.5 text-base outline-none focus:border-brand"
-              aria-label="Dein Gegenangebot in Euro"
+              aria-label="Your counteroffer in euros"
             />
           </div>
           <button disabled={!text.trim() && !price.trim()} className="w-full rounded-xl bg-brand py-3 text-base font-bold text-white disabled:opacity-40">
-            Senden
+            Send
           </button>
-          <p className="text-center text-[11px] text-muted">Preis ins €-Feld = dein Gegenangebot</p>
+          <p className="text-center text-[11px] text-muted">Price in the € field = your counteroffer</p>
         </form>
       ) : null}
     </div>

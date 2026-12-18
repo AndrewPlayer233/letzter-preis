@@ -7,7 +7,7 @@ import { api } from "@/convex/_generated/api";
 export function Status() {
   const task = useQuery(api.dashboard.current);
   if (!task || !task.phase || task.status === "done") {
-    return <span className="text-sm text-muted">sucht, prüft und verhandelt für dich auf willhaben</span>;
+    return <span className="text-sm text-muted">searches, checks and negotiates for you on willhaben</span>;
   }
   const waiting = task.status === "queued";
   const failed = task.status === "failed";

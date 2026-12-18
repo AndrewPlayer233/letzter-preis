@@ -12,6 +12,7 @@ const NO_TEST = /\b(kein test|nicht testen|kein probelauf|kann nicht getestet)\b
 export function detectScam(text: string): boolean {
   const t = text.toLowerCase();
   if (t.includes("vorkasse")) return true;
+  if (/\bpay (?:in advance|upfront|first)\b|\badvance payment\b|\bprepay|western union|gift ?card|bitcoin|crypto/.test(t)) return true;
   if (t.includes("whatsapp") || t.includes("wa.me")) return true;
   if (/https?:\/\//.test(t) || /\bwww\./.test(t)) return true;
   if (t.includes("paypal") && (t.includes("freunde") || t.includes("friends") || t.includes("familie"))) {

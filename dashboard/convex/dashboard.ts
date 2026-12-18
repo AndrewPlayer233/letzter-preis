@@ -101,7 +101,7 @@ export const setMode = mutation({
     const realConfirmed = mode === "real" ? stayingReal || confirmReal === true : false;
     if (mode === "real" && !realConfirmed) return { ok: false as const };
     const changed = (row?.mode ?? "ai") !== mode;
-    // A fresh "yes" to the real mode also lifts an earlier "Stopp".
+    // A fresh "yes" to the real mode also lifts an earlier "Stop".
     const fresh = mode === "real" && confirmReal === true ? { realStopped: false } : {};
     if (row) await ctx.db.patch(row._id, { mode, realConfirmed, ...fresh });
     else await ctx.db.insert("settings", { mode, realConfirmed, ...fresh });
@@ -115,9 +115,9 @@ export const setMode = mutation({
 });
 
 const WELCOME: Record<"ai" | "game" | "real", string> = {
-  ai: "Modus KI-Verkäufer: Sag mir, was du suchst. Ich suche auf willhaben, prüfe die Inserate – und KI-Verkäufer spielen die echten Verkäufer, mit denen ich verhandle.",
-  game: "Modus Live-Spiel: Sag mir, was du suchst. Dann können alle im Raum per QR-Code zu Verkäufern werden und gegen mich verhandeln – wer den höchsten Deal herausholt, gewinnt.",
-  real: "Echt-Modus – only use this feature if you really want to buy something!!! Ich schreibe echten Verkäufern direkt über dein willhaben-Konto und verhandle selbst bis zum Deal. „Stopp“ oben hält mich sofort an.",
+  ai: "AI seller mode: Tell me what you're looking for. I search willhaben, check the listings – and AI sellers play the real sellers I negotiate with.",
+  game: "Live game mode: Tell me what you're looking for. Then everyone in the room can become a seller via QR code and negotiate against me – whoever gets the best deal out of me wins.",
+  real: "Real mode – only use this feature if you really want to buy something!!! I write to real sellers directly from your willhaben account and negotiate on my own until there's a deal. “Stop” at the top halts me immediately.",
 };
 
 /** Is this the presenter's key? (Decides only what the page shows; the server checks every call itself.) */
@@ -132,7 +132,7 @@ export const approveSend = mutation({
   handler: async (ctx, { negotiationId, key }) => {
     requirePresenter(key);
     const settings = await ctx.db.query("settings").first();
-    if (settings?.mode !== "real" || !settings.realConfirmed) throw new Error("Nur im bestätigten Echt-Modus.");
+    if (settings?.mode !== "real" || !settings.realConfirmed) throw new Error("Only in confirmed real mode.");
     const n = await ctx.db.get(negotiationId);
     if (!n || n.kind !== "real" || n.status !== "draft" || !n.pendingText) return;
     await ctx.db.patch(negotiationId, { status: "approved" });
@@ -145,11 +145,11 @@ export const discardDraft = mutation({
     requirePresenter(key);
     const n = await ctx.db.get(negotiationId);
     if (!n || n.kind !== "real" || n.status !== "draft") return;
-    await ctx.db.patch(negotiationId, { status: "discarded", pendingText: null, walkReason: "Von dir verworfen – der Agent schreibt hier nicht weiter." });
+    await ctx.db.patch(negotiationId, { status: "discarded", pendingText: null, walkReason: "Discarded by you – the agent won't write here anymore." });
   },
 });
 
-/** "Stopp" in real mode: no further message goes out (and "Weiter" lifts it again). */
+/** "Stop" in real mode: no further message goes out (and "Continue" lifts it again). */
 export const stopReal = mutation({
   args: { stopped: v.boolean(), key: v.string() },
   handler: async (ctx, { stopped, key }) => {

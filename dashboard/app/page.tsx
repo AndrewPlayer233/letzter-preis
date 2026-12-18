@@ -16,7 +16,7 @@ export default function Home() {
         </div>
         <div className="flex items-center gap-3">
           <ModeSwitch />
-          <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">Gehirn: Grok 4.7</span>
+          <span className="rounded-full bg-brand-soft px-3 py-1 text-xs font-semibold text-brand">Brain: Grok 4.7</span>
         </div>
       </header>
       <RealModeBanner />

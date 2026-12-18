@@ -317,7 +317,7 @@ export const takeReply = mutation({
   },
 });
 
-// ---- Real mode: every message to a real seller is a draft until the presenter clicks "Senden" ----
+// ---- Real mode: every message to a real seller is a draft until the presenter clicks "Send" ----
 
 export const startReal = mutation({
   args: {
@@ -334,7 +334,7 @@ export const startReal = mutation({
     return await ctx.db.insert("negotiations", {
       taskId,
       ...fields,
-      sellerName: "Echter Verkäufer",
+      sellerName: "Real seller",
       kind: "real",
       status: "running",
       lastOffer: null,
@@ -415,7 +415,7 @@ export const conversationOf = query({
   },
 });
 
-/** Real mode sends at once – unless the presenter pressed "Stopp" or left the real mode. */
+/** Real mode sends at once – unless the presenter pressed "Stop" or left the real mode. */
 export const autoSend = mutation({
   args: { secret: v.string(), negotiationId: v.id("negotiations"), text: v.string(), offer: v.union(v.number(), v.null()) },
   handler: async (ctx, { secret, negotiationId, text, offer }) => {

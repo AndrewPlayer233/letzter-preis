@@ -1,7 +1,7 @@
 import { evaluateListing, type ListingInput } from "./listing.ts";
 import type { TextModel } from "./model.ts";
 import { competitorToCite, decideBuyerMove, type BuyerMove } from "./policy.ts";
-import { buildBuyerPrompt, phraseGuarded, type BuyerPrompt } from "./phrase.ts";
+import { type Lang, buildBuyerPrompt, phraseGuarded, type BuyerPrompt } from "./phrase.ts";
 import { redactPii } from "./redact.ts";
 import type { PublicSellerTurn } from "./seller.ts";
 import type { Tactic } from "./tactics.ts";
@@ -43,6 +43,8 @@ export async function runNegotiations(input: {
   buyerModel: TextModel;
   user: UserChannel;
   notes: string[];
+  /** Message language: German for real willhaben sellers (default), English for the demo modes. */
+  lang?: Lang;
 }): Promise<NegotiationResult[]> {
   const quotes = input.listings.map((listing) => ({ id: listing.id, cents: listing.priceCents }));
   return Promise.all(
@@ -56,6 +58,7 @@ export async function runNegotiations(input: {
         user: input.user,
         notes: input.notes,
         quotes,
+        lang: input.lang ?? "de",
       }),
     ),
   );
@@ -70,6 +73,7 @@ async function negotiateOne(input: {
   user: UserChannel;
   notes: string[];
   quotes: Array<{ id: string; cents: number }>;
+  lang: Lang;
 }): Promise<NegotiationResult> {
   const evaluation = evaluateListing(input.listing);
   const result: NegotiationResult = {
@@ -94,7 +98,7 @@ async function negotiateOne(input: {
   let questionsAsked = 0;
   const askedTopics: QuestionTopic[] = [];
   let userTimedOut = false;
-  const facts = paymentFacts(input.listing);
+  const facts = paymentFacts(input.listing, input.lang);
   const tacticsUsed: Tactic[] = [];
   let holdsUsed = 0;
   let previousAskCents: number | null = null;
@@ -189,7 +193,12 @@ async function negotiateOne(input: {
   return result;
 }
 
-function paymentFacts(listing: ListingInput): string[] {
+function paymentFacts(listing: ListingInput, lang: Lang): string[] {
+  if (lang === "en") {
+    return listing.paylivery && !listing.pickupOnly
+      ? ["Payment via PayLivery (buyer protection) or at the handover – never in advance."]
+      : ["Payment only at the handover – never in advance."];
+  }
   // Only how the buyer pays – never a promise to pick up: that is the buyer's own decision later.
   if (listing.paylivery && !listing.pickupOnly) return ["Zahlung über PayLivery (mit Käuferschutz) oder bei der Übergabe – nie im Voraus."];
   return ["Zahlung erst bei der Übergabe – nie im Voraus."];
@@ -201,7 +210,7 @@ function updateQuote(input: { listing: ListingInput; quotes: Array<{ id: string;
 }
 
 async function say(
-  input: { listing: ListingInput; budgetCents: number; buyerModel: TextModel },
+  input: { listing: ListingInput; budgetCents: number; buyerModel: TextModel; lang: Lang },
   result: NegotiationResult,
   move: BuyerMove,
   sellerText: string,
@@ -219,6 +228,7 @@ async function say(
     prompt,
     budgetCents: input.budgetCents,
     allowedCents: allowed,
+    lang: input.lang,
   });
   result.lines.push({ role: "buyer", text });
   return text;

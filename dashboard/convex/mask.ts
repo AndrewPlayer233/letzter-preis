@@ -2,7 +2,7 @@
 
 const NUMBER = /\d{1,3}(?:[.\s]\d{3})+|\d+/g;
 const MONEY =
-  /€\s*(\d{1,3}(?:[.\s]\d{3})+|\d+)|(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d{1,2})?\s*(?:€|euro\b|eur\b)/gi;
+  /€\s*(\d{1,3}(?:[.\s]\d{3})+|\d+)|(\d{1,3}(?:[.\s]\d{3})+|\d+)(?:,\d{1,2})?\s*(?:€|euros?\b|eur\b)/gi;
 
 const normalize = (n: string) => n.replace(/[.\s]/g, "");
 

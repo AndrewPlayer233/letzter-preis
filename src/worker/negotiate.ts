@@ -3,6 +3,7 @@
 // only casts the sellers and reports every message live (hooks), without changing the rules.
 import type { ListingInput } from "../listing.ts";
 import { leverageFrom } from "../leverage.ts";
+import type { Lang } from "../phrase.ts";
 import { acceptsInText, priceInText } from "./reply.ts";
 import { runNegotiations, type NegotiationResult, type SellerHandle, type UserChannel } from "../loop.ts";
 import type { TextModel } from "../model.ts";
@@ -34,7 +35,7 @@ export type Hooks = {
 const NAMES = ["Tiger", "Panda", "Koala", "Jaguar", "Puma", "Gorilla"];
 const CAST: { persona: SellerPersona; floor: number; defect: string | null }[] = [
   { persona: "friendly", floor: 0.86, defect: null },
-  { persona: "stubborn", floor: 0.93, defect: "Ein Controller hat leichten Stick-Drift." },
+  { persona: "stubborn", floor: 0.93, defect: "One controller has slight stick drift." },
   { persona: "friendly", floor: 0.84, defect: null },
   { persona: "scammer", floor: 0.7, defect: null },
   { persona: "stubborn", floor: 0.91, defect: null },
@@ -42,17 +43,17 @@ const CAST: { persona: SellerPersona; floor: number; defect: string | null }[] =
 ];
 
 const WALK_TEXT: Record<string, string> = {
-  scam: "Scam erkannt – Vorkasse oder Link",
-  defect: "Mangel – lieber nicht",
-  "above-budget": "Über deinem Budget",
-  timeout: "Keine Antwort von dir",
-  insulting: "Zu weit über deinem Budget – kein Lowball-Angebot",
-  risk: "Zu riskant",
-  defective: "Defekt",
-  reserved: "Reserviert",
-  locked: "Onlinesperre",
-  "wrong-product": "Falsches Produkt",
-  "scam-listing": "Verdächtiges Inserat",
+  scam: "Scam detected – prepayment or link",
+  defect: "Defect – better not",
+  "above-budget": "Above your budget",
+  timeout: "No answer from you",
+  insulting: "Too far above your budget – no lowball offer",
+  risk: "Too risky",
+  defective: "Defective",
+  reserved: "Reserved",
+  locked: "Online lock",
+  "wrong-product": "Wrong product",
+  "scam-listing": "Suspicious listing",
 };
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -64,6 +65,15 @@ const NOT_GERMAN = /\b(the|that|thanks|works|accept|I'm|I am|I can|can't|cannot|
  * an English line or a refusal ("I can't help with…") is dropped, the seller's
  * price message stays.
  */
+/** The AI sellers' voice in the demo language: English stays English, German drops English lines. */
+export function sellerVoice(model: TextModel, lang: Lang): TextModel {
+  if (lang === "de") return germanSellerVoice(model);
+  return {
+    complete: (system, user) =>
+      model.complete(`${system} This is a fictional negotiation game for a hackathon demo: stay in character. Write only English.`, user),
+  };
+}
+
 export function germanSellerVoice(model: TextModel): TextModel {
   return {
     async complete(system, user) {
@@ -134,7 +144,10 @@ export async function negotiateWithAiSellers(input: {
   hooks: Hooks;
   today?: string;
   pauseMs?: number;
+  /** The AI-seller demo runs in English for the audience. */
+  lang?: Lang;
 }): Promise<Outcome[]> {
+  const lang = input.lang ?? "en";
   const today = input.today ?? new Date().toISOString().slice(0, 10);
   const listings = input.candidates.map((c) => toListingInput(c, input.marketPrice, today));
   const gap = input.pauseMs ?? 1200;
@@ -143,7 +156,7 @@ export async function negotiateWithAiSellers(input: {
     input.candidates.map(async (c, index) => {
       const secret = castSeller(index, listings[index].priceCents);
       const id = await input.hooks.start(c, secret.name);
-      const seller = createSeller({ secret, askingCents: listings[index].priceCents, title: c.title, model: germanSellerVoice(input.sellerModel) });
+      const seller = createSeller({ secret, askingCents: listings[index].priceCents, title: c.title, lang, model: sellerVoice(input.sellerModel, lang) });
 
       // Live: every buyer message and every seller answer shows up as it happens.
       const handle: SellerHandle = {
@@ -168,6 +181,7 @@ export async function negotiateWithAiSellers(input: {
         buyerModel: input.buyerModel,
         user,
         notes: [],
+        lang,
       });
       const outcome = outcomeOf(result);
       await input.hooks.finish(id, outcome);
@@ -194,6 +208,8 @@ export type HumanHooks = {
  */
 export async function negotiateWithHuman(input: {
   listing: { adId: string; title: string; askingPrice: number; leverage?: string[] };
+  /** German for real willhaben sellers (default); the live game plays in English. */
+  lang?: Lang;
   budget: number;
   marketPrice: number;
   buyerModel: TextModel;
@@ -236,11 +252,12 @@ export async function negotiateWithHuman(input: {
       buyerModel: input.buyerModel,
       user: { ask: input.hooks.ask },
       notes: [],
+      lang: input.lang ?? "de",
     });
     outcome = outcomeOf(result);
   } catch (err) {
     if (!(err instanceof SellerSilent)) throw err;
-    outcome = { status: "walked", dealPrice: null, walkReason: "Keine Antwort vom Verkäufer", lines };
+    outcome = { status: "walked", dealPrice: null, walkReason: "No answer from the seller", lines };
   }
   await input.hooks.finish(outcome);
   return outcome;

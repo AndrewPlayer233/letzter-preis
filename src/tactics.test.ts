@@ -257,3 +257,37 @@ describe("arguments from the listing itself", () => {
     assert.deepEqual(await hintsOf(undefined), []);
   });
 });
+
+import { buyerSystemPrompt } from "./phrase.ts";
+import { acceptsInText } from "./worker/reply.ts";
+import { detectScam } from "./signals.ts";
+
+describe("English for the international demo, German for real willhaben sellers", () => {
+  it("writes English in the demo modes and German by default", async () => {
+    assert.match(buyerSystemPrompt("en"), /English/);
+    assert.match(buyerSystemPrompt(), /German/);
+    const buyer = cooperativeBuyerModel();
+    await runNegotiations({
+      listings: [simListing("en")],
+      sellers: [{ async respond(_t, offer) { return { message: "Deal!", askCents: offer ?? 40_000, intent: "accept" }; } }],
+      budgetCents: 48_000, targetCents: null, buyerModel: buyer, user: { ask: async () => "go on" }, notes: [], lang: "en",
+    });
+    assert.match(buyer.prompts[0], /Write one short English message/);
+    assert.match(buyer.prompts[0], /Payment/);
+    assert.match(fallbackMessage(prompt0(), "en"), /AI assistant/);
+  });
+
+  it("understands English yeses and English scams", () => {
+    assert.equal(acceptsInText("Deal!"), true);
+    assert.equal(acceptsInText("Sounds good"), true);
+    assert.equal(acceptsInText("No, too low"), false);
+    assert.equal(detectScam("Please pay in advance, then I ship it."), true);
+  });
+});
+
+function prompt0() {
+  return buildBuyerPrompt(
+    { type: "offer", cents: 36_000, citeMarketCents: null, competitorCents: null, facts: [] },
+    { discloseAssistant: true, sellerText: "", listingTitle: "PS5", askingCents: 40_000 },
+  );
+}

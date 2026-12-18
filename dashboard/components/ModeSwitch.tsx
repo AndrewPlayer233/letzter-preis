@@ -9,14 +9,14 @@ import { ConfirmDialog } from "./ConfirmDialog";
 type Mode = "ai" | "game" | "real";
 
 const MODES: { key: Mode; label: string; hint: string }[] = [
-  { key: "ai", label: "KI-Verkäufer", hint: "KI-Verkäufer spielen die echten Inserate" },
-  { key: "game", label: "Live-Spiel (QR)", hint: "Menschen werden per QR-Code zu Verkäufern" },
-  { key: "real", label: "Echt", hint: "Nachrichten an echte Verkäufer – nur nach deinem Klick" },
+  { key: "ai", label: "AI sellers", hint: "AI sellers play the real listings" },
+  { key: "game", label: "Live game (QR)", hint: "People become sellers via QR code" },
+  { key: "real", label: "Real", hint: "Messages to real sellers – only after your click" },
 ];
 
 export const REAL_WARNING = "Only use this feature if you really want to buy something!!!";
 
-/** The three modes; "Echt" needs a clear yes after a big warning. */
+/** The three modes; "Real" needs a clear yes after a big warning. */
 export function ModeSwitch() {
   const settings = useQuery(api.dashboard.settings);
   const setMode = useMutation(api.dashboard.setMode);
@@ -32,7 +32,7 @@ export function ModeSwitch() {
     return (
       <span className="flex items-center gap-2 text-xs font-semibold text-muted">
         <span className={`rounded-lg px-2.5 py-1 ${mode === "real" ? "bg-rose-600 text-white" : "bg-canvas text-ink"}`}>{label}</span>
-        <span className="rounded-full bg-canvas px-2 py-1">👀 Zuschauer</span>
+        <span className="rounded-full bg-canvas px-2 py-1">👀 Viewer</span>
       </span>
     );
   }
@@ -51,9 +51,9 @@ export function ModeSwitch() {
     <>
       {pending && (
         <ConfirmDialog
-          title={`Zu „${MODES.find((m) => m.key === pending)?.label}“ wechseln?`}
-          text="Das leert das Dashboard für alle. Wirklich?"
-          confirmLabel="Ja, wechseln"
+          title={`Switch to “${MODES.find((m) => m.key === pending)?.label}”?`}
+          text="This clears the dashboard for everyone. Are you sure?"
+          confirmLabel="Yes, switch"
           onCancel={() => setPending(null)}
           onConfirm={() => {
             const next = pending;
@@ -62,7 +62,7 @@ export function ModeSwitch() {
           }}
         />
       )}
-      <div role="tablist" aria-label="Modus" className="flex rounded-xl bg-canvas p-0.5">
+      <div role="tablist" aria-label="Mode" className="flex rounded-xl bg-canvas p-0.5">
         {MODES.map((m) => (
           <button
             key={m.key}
@@ -85,17 +85,17 @@ export function ModeSwitch() {
             <p className="text-3xl">⚠️</p>
             <h2 className="mt-2 text-xl font-extrabold text-rose-700">{REAL_WARNING}</h2>
             <p className="mt-3 text-sm leading-relaxed text-ink/80">
-              Im Echt-Modus schreibt der Agent <b>echten Menschen</b> auf willhaben – <b>selbstständig</b>, über dein
-              willhaben-Konto, bis zum Deal. Mit „Stopp“ hältst du ihn jederzeit an. Nutze ihn nur, wenn du das Produkt
-              wirklich kaufen willst – nicht zum Ausprobieren. Das Einschalten leert außerdem das Dashboard für alle.
+              In real mode the agent messages <b>real people</b> on willhaben – <b>on its own</b>, from your
+              willhaben account, all the way to a deal. Press “Stop” to halt it at any time. Only use it if you really
+              want to buy the product – not to try things out. Switching it on also clears the dashboard for everyone.
             </p>
             <label className="mt-4 flex items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={sure} onChange={(e) => setSure(e.target.checked)} className="h-4 w-4 accent-rose-600" />
-              Ich will das Produkt wirklich kaufen.
+              I really want to buy this product.
             </label>
             <div className="mt-5 flex justify-end gap-2">
               <button onClick={() => setAsking(false)} className="rounded-lg px-4 py-2 text-sm font-bold text-muted hover:bg-canvas">
-                Abbrechen
+                Cancel
               </button>
               <button
                 disabled={!sure}
@@ -105,7 +105,7 @@ export function ModeSwitch() {
                 }}
                 className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40"
               >
-                Echt-Modus einschalten
+                Turn on real mode
               </button>
             </div>
           </div>
@@ -115,7 +115,7 @@ export function ModeSwitch() {
   );
 }
 
-/** A red strip under the header while the real mode is on – with "Stopp" and the willhaben login. */
+/** A red strip under the header while the real mode is on – with "Stop" and the willhaben login. */
 export function RealModeBanner() {
   const settings = useQuery(api.dashboard.settings);
   const stopReal = useMutation(api.dashboard.stopReal);
@@ -125,24 +125,24 @@ export function RealModeBanner() {
   const login = settings.login;
   const loginText =
     login === "ok"
-      ? "✓ Bei willhaben angemeldet"
+      ? "✓ Logged in to willhaben"
       : login === "requested"
-        ? "Chrome-Fenster öffnet sich …"
+        ? "Opening a Chrome window …"
         : login === "open"
-          ? "Melde dich im Chrome-Fenster auf dem PC an (evtl. in der Taskleiste)"
+          ? "Log in in the Chrome window on the PC (maybe in the taskbar)"
           : login === "failed"
-            ? "Anmeldung nicht erkannt"
-            : "Nicht bei willhaben angemeldet";
+            ? "Login not detected"
+            : "Not logged in to willhaben";
   return (
     <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 bg-rose-600 px-6 py-1.5 text-sm font-extrabold tracking-wide text-white">
       <span>
-        ⚠️ ECHT-MODUS · {REAL_WARNING} ·{" "}
-        {settings.realStopped ? "Gestoppt – es geht nichts mehr raus." : "Der Agent schreibt echten Verkäufern selbst."}
+        ⚠️ REAL MODE · {REAL_WARNING} ·{" "}
+        {settings.realStopped ? "Stopped – nothing more goes out." : "The agent messages real sellers on its own."}
       </span>
       <span className="rounded-full bg-white/15 px-3 py-0.5 font-bold">{loginText}</span>
       {isPresenter && login !== "ok" && login !== "requested" && login !== "open" && (
         <button onClick={() => void requestLogin({ key })} className="rounded-full bg-white px-3 py-0.5 font-bold text-rose-700">
-          Bei willhaben anmelden
+          Log in to willhaben
         </button>
       )}
       {isPresenter && (
@@ -150,7 +150,7 @@ export function RealModeBanner() {
           onClick={() => void stopReal({ stopped: !settings.realStopped, key })}
           className="rounded-full bg-ink px-3 py-0.5 font-bold text-white ring-1 ring-white/40"
         >
-          {settings.realStopped ? "▶ Weiter" : "■ Stopp"}
+          {settings.realStopped ? "▶ Resume" : "■ Stop"}
         </button>
       )}
     </div>

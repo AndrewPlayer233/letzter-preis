@@ -22,13 +22,13 @@ export function priceInText(text: string, askingCents: number): number | null {
   return (marked.at(-1) ?? found.at(-1))?.cents ?? null;
 }
 
-const YES = /\b(passt|deal|einverstanden|abgemacht|gekauft|geht klar|alles klar|machen wir so|angenommen|nehme (?:ich|dein angebot an|das angebot an))\b/i;
-const NO = /\b(nicht|kein|keinen|nein|nö|zu wenig|zu niedrig|niemals|nie|aber|überleg\w*)\b/i;
+const YES = /\b(passt|deal|einverstanden|abgemacht|gekauft|geht klar|alles klar|machen wir so|angenommen|nehme (?:ich|dein angebot an|das angebot an)|agreed|accepted|i accept|sounds good|it's a deal|sold|works for me)\b/i;
+const NO = /\b(nicht|kein|keinen|nein|nö|zu wenig|zu niedrig|niemals|nie|aber|überleg\w*|no|not|don'?t|won'?t|too low|never|but|think|maybe)\b/i;
 
 /** A plain yes ("Passt!", "Deal", "ok") – never when it says no, or "ok, aber …". */
 export function acceptsInText(text: string): boolean {
   const t = text.trim();
   if (NO.test(t)) return false;
-  if (/^(ok(?:ay)?|jo|ja|gut)[\s!.🙂👍]*$/iu.test(t)) return true;
+  if (/^(ok(?:ay)?|jo|ja|gut|yes|yep|fine)[\s!.🙂👍]*$/iu.test(t)) return true;
   return YES.test(t);
 }

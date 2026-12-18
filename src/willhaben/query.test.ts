@@ -10,6 +10,12 @@ describe("search words = the main item only", () => {
     assert.equal(mainQuery("PS5 Konsole gern mit Spielen"), "ps5");
   });
 
+  it("drops English filler words too", () => {
+    assert.equal(mainQuery("PS5 console for 550 € with controller"), "ps5");
+    assert.equal(mainQuery("used PS5 Slim, max 450 euros"), "ps5 slim");
+    assert.equal(mainQuery("cheap ps5 up to 500 euro including games"), "ps5");
+  });
+
   it("keeps the variant the buyer asked for", () => {
     assert.equal(mainQuery("PS5 Slim"), "ps5 slim");
     assert.equal(mainQuery("ps5 slim digital, maximal 550 €"), "ps5 slim digital");

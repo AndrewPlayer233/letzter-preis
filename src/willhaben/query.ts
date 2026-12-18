@@ -9,6 +9,11 @@ const DROP = new Set([
   "euro", "eur", "€", "konsole", "konsolen", "console", "controller", "controllern", "spiel", "spiele", "spielen",
   "game", "games", "zubehör", "zubehoer", "ovp", "bitte", "ein", "eine", "einen", "einer", "der", "die", "das",
   "suche", "brauche", "will", "möchte", "moechte",
+  // the same in English: "PS5 console for 550 € with controller" -> "ps5"
+  "used", "new", "brand", "cheap", "cheaper", "cheapest", "affordable", "with", "without", "including", "incl.",
+  "and", "or", "for", "up", "to", "under", "below", "less", "than", "maximum", "at", "most", "around", "about",
+  "approx", "approx.", "euros", "consoles", "controllers", "accessory", "accessories", "please", "a", "an", "the",
+  "i", "i'm", "im", "looking", "need", "want", "buy", "some", "budget",
 ]);
 const BRANDS = new Set(["sony", "microsoft", "nintendo", "apple", "samsung", "xiaomi", "huawei", "lg"]);
 

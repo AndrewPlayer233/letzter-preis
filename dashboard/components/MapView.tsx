@@ -75,7 +75,7 @@ function card(title: string, price: number | null, location: string, url?: strin
   add("p", "lp-map-price", euro(price));
   add("p", "lp-map-place", location);
   if (url) {
-    const a = add("a", "lp-map-link", "Inserat öffnen ↗") as HTMLAnchorElement;
+    const a = add("a", "lp-map-link", "Open listing ↗") as HTMLAnchorElement;
     a.href = url;
     a.target = "_blank";
     a.rel = "noreferrer";
@@ -228,7 +228,7 @@ export function MapView() {
       {/* Inline position: MapLibre's own CSS sets the container to position: relative. */}
       <div ref={box} style={{ position: "absolute", inset: 0 }} />
       <p className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg border border-line bg-white/95 px-2.5 py-1 text-xs font-semibold text-ink shadow-sm">
-        {count > 0 ? `${count} Inserate auf der Karte` : "Noch keine Inserate – sag im Chat, was du suchst."}
+        {count > 0 ? `${count} listings on the map` : "No listings yet – tell the chat what you're looking for."}
       </p>
     </div>
   );

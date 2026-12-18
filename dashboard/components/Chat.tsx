@@ -6,7 +6,7 @@ import { api } from "@/convex/_generated/api";
 import { usePresenter } from "@/lib/presenter";
 import { ConfirmDialog } from "./ConfirmDialog";
 
-const EXAMPLES = ["Ich suche eine gebrauchte PS5 für Wien.", "Worauf achtest du bei einem Inserat?"];
+const EXAMPLES = ["I'm looking for a used PS5 in Vienna.", "What do you check in a listing?"];
 
 export function Chat() {
   const messages = useQuery(api.chat.list);
@@ -34,28 +34,28 @@ export function Chat() {
       setDraft("");
       setNotice(null);
     } else if (result.reason === "busy") {
-      setNotice("Warte kurz – Grok antwortet noch.");
+      setNotice("One moment – Grok is still replying.");
     }
   }
 
   return (
     <section className="flex min-h-0 flex-1 flex-col rounded-2xl border border-line bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_24px_rgba(15,23,42,0.06)]">
       <div className="flex items-center justify-between border-b border-line px-5 py-3">
-        <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Chat mit dem Agenten</h2>
+        <h2 className="text-sm font-bold uppercase tracking-wide text-muted">Chat with the agent</h2>
         {isPresenter && messages && messages.length > 0 && (
           <button
             onClick={() => setConfirmClear(true)}
             className="rounded-lg px-2 py-1 text-xs font-semibold text-muted hover:bg-canvas hover:text-ink"
           >
-            Neu starten
+            Start over
           </button>
         )}
       </div>
       {confirmClear && (
         <ConfirmDialog
-          title="Neu starten?"
-          text="Das leert das Dashboard für alle. Wirklich?"
-          confirmLabel="Ja, leeren"
+          title="Start over?"
+          text="This clears the dashboard for everyone. Are you sure?"
+          confirmLabel="Yes, clear it"
           onCancel={() => setConfirmClear(false)}
           onConfirm={() => {
             setConfirmClear(false);
@@ -65,10 +65,10 @@ export function Chat() {
       )}
 
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        {messages === undefined && <p className="text-sm text-muted">Verbinde …</p>}
+        {messages === undefined && <p className="text-sm text-muted">Connecting …</p>}
         {messages?.length === 0 && (
           <div className="mt-6 space-y-3 text-center">
-            <p className="text-base text-muted">Sag mir, was du suchst – ich kümmere mich um den Rest.</p>
+            <p className="text-base text-muted">Tell me what you&apos;re looking for – I&apos;ll handle the rest.</p>
             <div className={`flex flex-wrap justify-center gap-2 ${isPresenter ? "" : "hidden"}`}>
               {EXAMPLES.map((e) => (
                 <button
@@ -102,31 +102,31 @@ export function Chat() {
                       />
                     ))}
                   </span>
-                  denkt nach …
+                  thinking …
                 </p>
               ) : m.question ? (
                 <div className="max-w-[85%] rounded-2xl rounded-bl-md border border-amber-200 bg-amber-50 px-4 py-2.5">
                   <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{m.text}</p>
                   {m.question.answer === null && !isPresenter ? (
-                    <p className="mt-1.5 text-xs font-semibold text-amber-700">Wartet auf die Antwort des Vorführers …</p>
+                    <p className="mt-1.5 text-xs font-semibold text-amber-700">Waiting for the presenter&apos;s answer …</p>
                   ) : m.question.answer === null ? (
                     <div className="mt-2 flex gap-2">
                       <button
                         onClick={() => answer({ questionId: m.question!.id, answer: "weiter", key })}
                         className="rounded-lg bg-brand px-3 py-1.5 text-xs font-bold text-white"
                       >
-                        Weiter verhandeln
+                        Keep negotiating
                       </button>
                       <button
                         onClick={() => answer({ questionId: m.question!.id, answer: "aussteigen", key })}
                         className="rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-bold text-ink"
                       >
-                        Aussteigen
+                        Walk away
                       </button>
                     </div>
                   ) : (
                     <p className="mt-1.5 text-xs font-semibold text-amber-700">
-                      Deine Antwort: {m.question.answer === "weiter" ? "weiter verhandeln" : "aussteigen"}
+                      Your answer: {m.question.answer === "weiter" ? "keep negotiating" : "walk away"}
                     </p>
                   )}
                 </div>
@@ -154,7 +154,7 @@ export function Chat() {
             <input
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
-              placeholder="z. B. „Ich brauche eine PS5, gern mit Controller“"
+              placeholder="e.g. “I need a PS5, ideally with a controller”"
               maxLength={2000}
               className="flex-1 rounded-xl border border-line bg-canvas px-4 py-2.5 text-[15px] outline-none focus:border-brand focus:bg-white"
             />
@@ -163,13 +163,13 @@ export function Chat() {
               disabled={busy || !draft.trim()}
               className="rounded-xl bg-brand px-5 py-2.5 text-sm font-bold text-white transition-opacity disabled:opacity-40"
             >
-              Senden
+              Send
             </button>
           </div>
         </form>
       ) : (
         <p className="border-t border-line px-5 py-3 text-center text-xs font-semibold text-muted">
-          👀 Zuschauer-Ansicht – steuern kann nur der Vorführer.
+          👀 Viewer mode – only the presenter can steer.
         </p>
       )}
     </section>
