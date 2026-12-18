@@ -10,7 +10,7 @@ import { readListing, type JsonModel, type Steckbrief } from "../check.ts";
 import { pickForReading, rateHits, type RatableHit } from "../rating.ts";
 import { detailUrlFor, parseDetail, type ListingDetail } from "../willhaben/detail.ts";
 import type { TextModel } from "../model.ts";
-import { negotiateWithAiSellers, type Candidate, type Hooks } from "./negotiate.ts";
+import { negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks } from "./negotiate.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
@@ -174,6 +174,20 @@ async function readClosely(task: Task, rated: readonly Rated[]): Promise<(Candid
   return enriched.map((h, i) => ({ ...h, url: rated[i].url, skip: skipOf.get(h.adId) ?? null }));
 }
 
+/** The agent asks you (in the dashboard chat, with two buttons); no answer in time means: leave. */
+async function askHost(negotiationId: string, question: string): Promise<string | null> {
+  const qid = await client.mutation(api.agent.ask, { secret, negotiationId, text: `❓ ${question}` });
+  if (!qid) return null;
+  const until = Date.now() + ASK_TIMEOUT_MS;
+  while (Date.now() < until) {
+    const answer = await client.query(api.agent.answerOf, { secret, questionId: qid }).catch(() => null);
+    if (answer === "weiter") return "weiter";
+    if (answer === "aussteigen") return null;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  return null;
+}
+
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
   return s.length ? s[Math.floor(s.length / 2)] : 0;
@@ -215,18 +229,7 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
         lines: o.lines,
       });
     },
-    ask: async (id, question) => {
-      const qid = await client.mutation(api.agent.ask, { secret, negotiationId: id, text: `❓ ${question}` });
-      if (!qid) return null;
-      const until = Date.now() + ASK_TIMEOUT_MS;
-      while (Date.now() < until) {
-        const answer = await client.query(api.agent.answerOf, { secret, questionId: qid }).catch(() => null);
-        if (answer === "weiter") return "weiter";
-        if (answer === "aussteigen") return null;
-        await new Promise((r) => setTimeout(r, 1000));
-      }
-      return null;
-    },
+    ask: (id, question) => askHost(id, question),
   };
 
   const outcomes = await negotiateWithAiSellers({
@@ -252,6 +255,84 @@ async function negotiate(task: Task, listings: readonly (Candidate & { skip: str
     task._id,
   );
 }
+
+/** Mode "Live-Spiel": the best listings become role cards; people join by QR code. */
+async function openGame(task: Task, read: readonly (Candidate & { skip: string | null })[]) {
+  const open = read.filter((l) => !l.skip && l.price !== null);
+  const picks = pickForReading(open, task.budget, 6);
+  if (picks.length === 0) {
+    await say("Für ein Live-Spiel habe ich gerade keine passenden Inserate gefunden. Magst du etwas anderes suchen?", task._id);
+    await update(task._id, { status: "done", phase: "" });
+    return;
+  }
+  const market = median(open.map((l) => l.price as number));
+  await client.mutation(api.agent.createRoles, {
+    secret,
+    taskId: task._id,
+    roles: picks.map((p) => {
+      const shown = p as unknown as { imageUrl: string | null; location: string };
+      return { adId: p.adId, title: p.title, imageUrl: shown.imageUrl ?? null, askingPrice: p.price as number, location: shown.location ?? "", market };
+    }),
+  });
+  await update(task._id, { phase: "Live-Spiel: wartet auf Verkäufer per QR-Code" });
+  await say(
+    `Das Live-Spiel ist offen! Scannt den QR-Code und werdet Verkäufer von einem der ${picks.length} echten Inserate. Ihr kennt euren Mindestpreis – ich nicht. Wer am meisten aus mir herausholt, gewinnt. 😄`,
+    task._id,
+  );
+}
+
+type Waiting = { _id: string; adId: string; title: string; sellerName: string; askingPrice: number | null; budget: number | null; market: number };
+const playing = new Set<string>();
+
+/** One person joined: negotiate with them, live on their phone and on the big screen. */
+async function playWithHuman(n: Waiting) {
+  if (!(await client.mutation(api.agent.claimHuman, { secret, negotiationId: n._id }).catch(() => false))) return;
+  const asking = n.askingPrice ?? n.market;
+  console.log(`  Live-Spiel: ${n.sellerName} verkauft „${n.title}“`);
+  try {
+    const outcome = await negotiateWithHuman({
+      listing: { adId: n.adId, title: n.title, askingPrice: asking },
+      budget: n.budget ?? n.market, // without a budget, the market price is the limit
+      marketPrice: n.market,
+      buyerModel: textModel,
+      hooks: {
+        buyerSays: (text, lastOffer) =>
+          client.mutation(api.agent.addLine, { secret, negotiationId: n._id, line: { role: "buyer", text }, lastOffer, awaiting: "seller" }),
+        nextReply: async () => {
+          const until = Date.now() + 150_000;
+          while (Date.now() < until) {
+            const r = await client.mutation(api.agent.takeReply, { secret, negotiationId: n._id });
+            if (r === "gone") throw new Gone();
+            if (r) return r;
+            await new Promise((res) => setTimeout(res, 800));
+          }
+          return null;
+        },
+        finish: (o) =>
+          client.mutation(api.agent.finishNegotiation, {
+            secret,
+            negotiationId: n._id,
+            status: o.status,
+            dealPrice: o.dealPrice,
+            walkReason: o.walkReason,
+            lines: o.lines,
+          }),
+        ask: (question) => askHost(n._id, `${n.sellerName} („${n.title}“): ${question}`),
+      },
+    });
+    console.log(`  Live-Spiel: ${n.sellerName} → ${outcome.status}${outcome.dealPrice ? ` ${outcome.dealPrice} €` : ""}`);
+  } catch (err) {
+    if (!(err instanceof Gone)) console.error(`  Live-Spiel mit ${n.sellerName} abgebrochen:`, err instanceof Error ? err.message : err);
+  }
+}
+
+client.onUpdate(api.agent.waitingHumans, { secret }, (rows: Waiting[] | null) => {
+  for (const n of rows ?? []) {
+    if (playing.has(n._id)) continue;
+    playing.add(n._id);
+    void playWithHuman(n);
+  }
+});
 
 let running = false;
 
@@ -287,8 +368,12 @@ async function run(task: Task) {
       const read = await readClosely(task, rated);
       if (!(await alive(task._id))) throw new Gone();
       const mode = (await client.query(api.agent.mode, { secret }).catch(() => "ai")) as string;
-      if (mode === "ai") await negotiate(task, read);
-      await update(task._id, { status: "done", phase: "" });
+      if (mode === "game") {
+        await openGame(task, read); // stays open: people join over time
+      } else {
+        if (mode === "ai") await negotiate(task, read);
+        await update(task._id, { status: "done", phase: "" });
+      }
     }
     console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);
   } catch (err) {

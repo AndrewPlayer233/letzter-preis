@@ -22,6 +22,15 @@ export const steckbrief = v.object({
 
 export const checkState = v.union(v.literal("pending"), v.literal("done"), v.literal("failed"));
 
+export const negotiationStatus = v.union(
+  v.literal("waiting"),
+  v.literal("running"),
+  v.literal("deal"),
+  v.literal("walked"),
+  v.literal("scam"),
+  v.literal("skipped"),
+);
+
 export default defineSchema({
   messages: defineTable({
     role: v.union(v.literal("user"), v.literal("assistant")),
@@ -71,13 +80,35 @@ export default defineSchema({
     adId: v.string(),
     title: v.string(),
     sellerName: v.string(),
-    status: v.union(v.literal("running"), v.literal("deal"), v.literal("walked"), v.literal("scam"), v.literal("skipped")),
+    status: negotiationStatus,
     askingPrice: v.union(v.number(), v.null()),
     lastOffer: v.union(v.number(), v.null()),
     sellerAsk: v.union(v.number(), v.null()),
     dealPrice: v.union(v.number(), v.null()),
     walkReason: v.union(v.string(), v.null()),
     lines: v.array(v.object({ role: v.union(v.literal("buyer"), v.literal("seller")), text: v.string() })),
+    // Live game: a person plays the seller on their phone.
+    kind: v.optional(v.union(v.literal("ai"), v.literal("human"))),
+    playerToken: v.optional(v.string()), // only the player's phone knows it
+    secretMin: v.optional(v.number()), // the player's floor – never shown to the agent or the screen
+    persona: v.optional(v.string()),
+    imageUrl: v.optional(v.union(v.string(), v.null())),
+    location: v.optional(v.string()),
+    awaiting: v.optional(v.union(v.literal("buyer"), v.literal("seller"))),
+    pendingReply: v.optional(
+      v.union(v.null(), v.object({ text: v.string(), price: v.union(v.number(), v.null()), accept: v.boolean() })),
+    ),
+  }).index("by_task", ["taskId"]),
+
+  // The listings people can play in the live game (one role card per listing).
+  roles: defineTable({
+    taskId: v.id("tasks"),
+    adId: v.string(),
+    title: v.string(),
+    imageUrl: v.union(v.string(), v.null()),
+    askingPrice: v.number(),
+    location: v.string(),
+    market: v.number(),
   }).index("by_task", ["taskId"]),
 
   // A question the agent asks you during a negotiation (e.g. a defect the seller mentioned).

@@ -10,6 +10,7 @@ import { Listings } from "./Listings";
 type Negotiation = Doc<"negotiations">;
 
 const STATUS: Record<Negotiation["status"], { label: string; style: string }> = {
+  waiting: { label: "ist beigetreten", style: "bg-amber-50 text-amber-700" },
   running: { label: "verhandelt …", style: "bg-brand-soft text-brand" },
   deal: { label: "Deal", style: "bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200" },
   walked: { label: "ausgestiegen", style: "bg-canvas text-muted" },
@@ -83,7 +84,7 @@ export function Negotiations() {
   const negotiations = useQuery(api.dashboard.negotiations);
   const [showAll, setShowAll] = useState(false);
   if (!negotiations || negotiations.length === 0) return <Listings />;
-  const order = { deal: 0, running: 1, scam: 2, walked: 3, skipped: 4 } as const;
+  const order = { deal: 0, running: 1, waiting: 2, scam: 3, walked: 4, skipped: 5 } as const;
   const sorted = [...negotiations].sort((a, b) => order[a.status] - order[b.status]);
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">

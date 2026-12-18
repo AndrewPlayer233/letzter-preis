@@ -6,6 +6,7 @@ import { runNegotiations, type NegotiationResult, type SellerHandle, type UserCh
 import type { TextModel } from "../model.ts";
 import { redactPii } from "../redact.ts";
 import { createSeller, type SellerPersona, type SellerSecret } from "../seller.ts";
+import { detectScam } from "../signals.ts";
 import type { RatableHit } from "../rating.ts";
 
 export type Candidate = RatableHit & { url: string };
@@ -107,7 +108,7 @@ function toListingInput(c: Candidate, marketPrice: number, today: string): Listi
 }
 
 function outcomeOf(r: NegotiationResult): Outcome {
-  const lines = r.lines.map((l) => ({ role: l.role, text: l.text }));
+  const lines = r.lines.filter((l) => l.text.trim() !== "").map((l) => ({ role: l.role, text: l.text }));
   if (r.outcome === "accepted" && r.agreedCents !== null) {
     return { status: "deal", dealPrice: roundEuro(r.agreedCents), walkReason: null, lines };
   }
@@ -171,3 +172,71 @@ export async function negotiateWithAiSellers(input: {
     }),
   );
 }
+
+// ---- Live game: a person on their phone plays the seller ----
+
+export type PlayerReply = { text: string; price: number | null; accept: boolean };
+
+export type HumanHooks = {
+  buyerSays(text: string, lastOffer: number | null): Promise<unknown>;
+  /** The player's next answer, or null if none came in time. */
+  nextReply(): Promise<PlayerReply | null>;
+  finish(outcome: Outcome): Promise<unknown>;
+  ask(question: string): Promise<string | null>;
+};
+
+/**
+ * The buyer agent negotiates with a person – same rules, same budget protection,
+ * same scam check as with the AI sellers (Grok Build's runNegotiations).
+ */
+export async function negotiateWithHuman(input: {
+  listing: { adId: string; title: string; askingPrice: number };
+  budget: number;
+  marketPrice: number;
+  buyerModel: TextModel;
+  hooks: HumanHooks;
+  today?: string;
+}): Promise<Outcome> {
+  const today = input.today ?? new Date().toISOString().slice(0, 10);
+  const listing = toListingInput(
+    { adId: input.listing.adId, title: input.listing.title, price: input.listing.askingPrice, isPrivate: true, paylivery: false, photoCount: 3, url: "" },
+    input.marketPrice,
+    today,
+  );
+  let currentAsk = listing.priceCents;
+  const lines: Line[] = [];
+  const handle: SellerHandle = {
+    async respond(buyerText, offerCents) {
+      lines.push({ role: "buyer", text: buyerText });
+      await input.hooks.buyerSays(buyerText, offerCents === null ? null : roundEuro(offerCents));
+      const r = await input.hooks.nextReply();
+      // No answer is no agreement: the negotiation ends instead of taking the asking price.
+      if (!r) throw new SellerSilent();
+      lines.push({ role: "seller", text: r.text });
+      if (r.accept && offerCents !== null) return { message: r.text, askCents: offerCents, intent: "accept" };
+      if (detectScam(r.text)) return { message: r.text, askCents: currentAsk, intent: "scam" };
+      if (r.price !== null) currentAsk = r.price * 100;
+      return { message: r.text, askCents: currentAsk, intent: "counter" };
+    },
+  };
+  let outcome: Outcome;
+  try {
+    const [result] = await runNegotiations({
+      listings: [listing],
+      sellers: [handle],
+      budgetCents: input.budget * 100,
+      targetCents: null,
+      buyerModel: input.buyerModel,
+      user: { ask: input.hooks.ask },
+      notes: [],
+    });
+    outcome = outcomeOf(result);
+  } catch (err) {
+    if (!(err instanceof SellerSilent)) throw err;
+    outcome = { status: "walked", dealPrice: null, walkReason: "Keine Antwort vom Verkäufer", lines };
+  }
+  await input.hooks.finish(outcome);
+  return outcome;
+}
+
+class SellerSilent extends Error {}

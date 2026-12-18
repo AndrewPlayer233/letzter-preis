@@ -3,7 +3,7 @@
 import { v } from "convex/values";
 import { action, mutation, query } from "./_generated/server";
 import { askGrok } from "./grok";
-import { checkState, steckbrief, taskStatus } from "./schema";
+import { checkState, negotiationStatus, steckbrief, taskStatus } from "./schema";
 
 function checkSecret(secret: string) {
   const expected = process.env.AGENT_SECRET;
@@ -152,7 +152,7 @@ export const patchListings = mutation({
   },
 });
 
-const status = v.union(v.literal("running"), v.literal("deal"), v.literal("walked"), v.literal("scam"), v.literal("skipped"));
+const status = negotiationStatus;
 const line = v.object({ role: v.union(v.literal("buyer"), v.literal("seller")), text: v.string() });
 
 export const startNegotiation = mutation({
@@ -187,13 +187,15 @@ export const addLine = mutation({
     line,
     lastOffer: v.optional(v.union(v.number(), v.null())),
     sellerAsk: v.optional(v.union(v.number(), v.null())),
+    awaiting: v.optional(v.union(v.literal("buyer"), v.literal("seller"))),
   },
-  handler: async (ctx, { secret, negotiationId, line: l, lastOffer, sellerAsk }) => {
+  handler: async (ctx, { secret, negotiationId, line: l, lastOffer, sellerAsk, awaiting }) => {
     checkSecret(secret);
     const n = await ctx.db.get(negotiationId);
     if (!n) return;
     await ctx.db.patch(negotiationId, {
       lines: [...n.lines, l],
+      ...(awaiting ? { awaiting } : {}),
       ...(lastOffer !== undefined && lastOffer !== null ? { lastOffer } : {}),
       ...(sellerAsk !== undefined && sellerAsk !== null ? { sellerAsk } : {}),
     });
@@ -242,5 +244,73 @@ export const mode = query({
     checkSecret(secret);
     const row = await ctx.db.query("settings").first();
     return row?.mode ?? "ai";
+  },
+});
+
+// ---- Live game (people play the sellers on their phones) ----
+
+const role = v.object({
+  adId: v.string(),
+  title: v.string(),
+  imageUrl: v.union(v.string(), v.null()),
+  askingPrice: v.number(),
+  location: v.string(),
+  market: v.number(),
+});
+
+export const createRoles = mutation({
+  args: { secret: v.string(), taskId: v.id("tasks"), roles: v.array(role) },
+  handler: async (ctx, { secret, taskId, roles }) => {
+    checkSecret(secret);
+    if (!(await ctx.db.get(taskId))) return;
+    for (const r of await ctx.db.query("roles").withIndex("by_task", (q) => q.eq("taskId", taskId)).collect()) await ctx.db.delete(r._id);
+    for (const r of roles) await ctx.db.insert("roles", { taskId, ...r });
+  },
+});
+
+/** People who joined and wait for the agent's first message (with the job's budget – agent only). */
+export const waitingHumans = query({
+  args: { secret: v.string() },
+  handler: async (ctx, { secret }) => {
+    checkSecret(secret);
+    const task = await ctx.db.query("tasks").order("desc").first();
+    if (!task) return [];
+    const rows = await ctx.db.query("negotiations").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
+    const roles = await ctx.db.query("roles").withIndex("by_task", (q) => q.eq("taskId", task._id)).collect();
+    return rows
+      .filter((n) => n.kind === "human" && n.status === "waiting")
+      .map((n) => ({
+        _id: n._id,
+        adId: n.adId,
+        title: n.title,
+        sellerName: n.sellerName,
+        askingPrice: n.askingPrice,
+        budget: task.budget ?? null,
+        market: roles.find((r) => r.adId === n.adId)?.market ?? n.askingPrice ?? 0,
+      }));
+  },
+});
+
+export const claimHuman = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations") },
+  handler: async (ctx, { secret, negotiationId }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n || n.status !== "waiting") return false;
+    await ctx.db.patch(negotiationId, { status: "running" });
+    return true;
+  },
+});
+
+/** The player's latest answer, taken once. "gone" if the game was cleared away. */
+export const takeReply = mutation({
+  args: { secret: v.string(), negotiationId: v.id("negotiations") },
+  handler: async (ctx, { secret, negotiationId }) => {
+    checkSecret(secret);
+    const n = await ctx.db.get(negotiationId);
+    if (!n) return "gone" as const;
+    if (!n.pendingReply) return null;
+    await ctx.db.patch(negotiationId, { pendingReply: null });
+    return n.pendingReply;
   },
 });

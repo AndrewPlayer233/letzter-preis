@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { cooperativeBuyerModel, scriptedModel } from "../model.ts";
-import { castSeller, germanSellerVoice, negotiateWithAiSellers, type Candidate, type Hooks, type Line } from "./negotiate.ts";
+import { castSeller, germanSellerVoice, negotiateWithAiSellers, negotiateWithHuman, type Candidate, type Hooks, type Line, type PlayerReply } from "./negotiate.ts";
 
 const candidate = (adId: string, price: number): Candidate => ({
   adId,
@@ -72,5 +72,52 @@ describe("AI seller voice", () => {
     assert.equal(await say("Freut mich, die Konsole läuft super."), "Freut mich, die Konsole läuft super.");
     assert.equal(await say("Thanks, that works for me — I accept."), "");
     assert.equal(await say("I can't help with scams or fraud, including roleplay."), "");
+  });
+});
+
+describe("a person plays the seller (live game)", () => {
+  const play = async (replies: (PlayerReply | null)[]) => {
+    const said: string[] = [];
+    let i = 0;
+    let finished: string | null = null;
+    const outcome = await negotiateWithHuman({
+      listing: { adId: "x", title: "PS5 Slim", askingPrice: 500 },
+      budget: 550,
+      marketPrice: 520,
+      buyerModel: cooperativeBuyerModel(),
+      today: "2026-12-18",
+      hooks: {
+        buyerSays: async (text) => {
+          said.push(text);
+        },
+        nextReply: async () => replies[i++] ?? null,
+        finish: async (o) => {
+          finished = o.status;
+        },
+        ask: async () => "weiter",
+      },
+    });
+    return { outcome, said, finished };
+  };
+
+  it("a counter-offer, then the player accepts: deal at the agent's offer", async () => {
+    const { outcome, said, finished } = await play([
+      { text: "Ne, 490 € muss schon sein.", price: 490, accept: false },
+      { text: "Passt!", price: null, accept: true },
+    ]);
+    assert.equal(outcome.status, "deal");
+    assert.equal(finished, "deal");
+    assert.ok(said[0].includes("KI-Assistent"), "the first message says an AI writes");
+    assert.ok((outcome.dealPrice ?? 0) <= 550);
+  });
+
+  it("a player asking for prepayment is caught as a scam", async () => {
+    const { outcome } = await play([{ text: "Klar, bitte per Vorkasse über PayPal Freunde.", price: null, accept: false }]);
+    assert.equal(outcome.status, "scam");
+  });
+
+  it("silence ends the negotiation without a deal", async () => {
+    const { outcome } = await play([null, null, null, null, null]);
+    assert.notEqual(outcome.status, "deal");
   });
 });

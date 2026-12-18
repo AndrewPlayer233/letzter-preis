@@ -1,8 +1,11 @@
 "use client";
 
+import { useQuery } from "convex/react";
 import { useEffect, useState } from "react";
+import { api } from "@/convex/_generated/api";
 import { Group, Panel as Pane, Separator, useDefaultLayout } from "react-resizable-panels";
 import { Chat } from "./Chat";
+import { GamePanel } from "./GamePanel";
 import { ChromeView } from "./ChromeView";
 import { Negotiations } from "./Negotiations";
 import { MapView } from "./MapView";
@@ -39,6 +42,9 @@ export function Workspace() {
   const right = useDefaultLayout({ id: "lp-right", storage });
   const top = useDefaultLayout({ id: "lp-top", storage });
 
+  const settings = useQuery(api.dashboard.settings);
+  const game = settings?.mode === "game";
+
   // Built only in the browser: the pre-rendered page cannot know the saved sizes, and
   // React keeps a pre-rendered panel size forever – the panels would ignore dragging.
   const [mounted, setMounted] = useState(false);
@@ -68,9 +74,15 @@ export function Workspace() {
               </Pane>
               <Handle direction="row" />
               <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col" style={PANE}>
-                <Panel title="Rangliste" className="flex-1">
-                  <Ranking />
-                </Panel>
+                {game ? (
+                  <Panel title="Mitspielen" className="flex-1">
+                    <GamePanel />
+                  </Panel>
+                ) : (
+                  <Panel title="Rangliste" className="flex-1">
+                    <Ranking />
+                  </Panel>
+                )}
               </Pane>
             </Group>
           </Pane>

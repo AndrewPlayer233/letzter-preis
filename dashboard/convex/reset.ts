@@ -2,7 +2,7 @@
 import type { MutationCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
 
-export const CLEARED = ["messages", "tasks", "listings", "frames", "negotiations", "questions"] as const;
+export const CLEARED = ["messages", "tasks", "listings", "frames", "negotiations", "questions", "roles"] as const;
 
 export async function clearAll(ctx: MutationCtx, keep?: Id<"messages">) {
   for (const table of CLEARED) {
