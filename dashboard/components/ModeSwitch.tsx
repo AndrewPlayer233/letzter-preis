@@ -129,7 +129,7 @@ export function RealModeBanner() {
       : login === "requested"
         ? "Chrome-Fenster öffnet sich …"
         : login === "open"
-          ? "Melde dich im Chrome-Fenster auf dem PC an"
+          ? "Melde dich im Chrome-Fenster auf dem PC an (evtl. in der Taskleiste)"
           : login === "failed"
             ? "Anmeldung nicht erkannt"
             : "Nicht bei willhaben angemeldet";

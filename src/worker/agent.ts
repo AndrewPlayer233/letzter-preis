@@ -628,23 +628,34 @@ async function loginWindow() {
     await browser.context.close().catch(() => {});
     const win = await openBrowser({ profileDir: PROFILE, visible: true, unlocked: true });
     await client.mutation(api.agent.setLogin, { secret, state: "open" }).catch(() => {});
-    console.log("willhaben: Anmeldefenster offen – bitte dort selbst einloggen (5 Minuten)");
+    console.log("willhaben: Anmeldefenster offen (evtl. in der Taskleiste) – bitte dort selbst einloggen, 10 Minuten Zeit");
     await win.page.goto(MY_PROFILE, { waitUntil: "domcontentloaded" }).catch(() => {});
-    const until = Date.now() + 5 * 60_000;
+    await win.page.bringToFront().catch(() => {});
+    const until = Date.now() + 10 * 60_000;
     let hits = 0;
-    while (Date.now() < until && !win.page.isClosed()) {
-      hits = (await loggedIn(win.page)) ? hits + 1 : 0;
-      if (hits >= 2) {
-        ok = true;
-        break;
-      }
+    while (Date.now() < until) {
+      const pages = win.context.pages().filter((p) => !p.isClosed());
+      if (pages.length === 0) break; // you closed the window
+      let seen = false;
+      for (const p of pages) if (await loggedIn(p)) seen = true;
+      hits = seen ? hits + 1 : 0;
+      if (hits >= 2) break;
       await pause(2_000);
     }
-    await pause(1_500); // let the login cookies settle in the profile
+    await pause(1_500); // let the login cookies settle
+    // willhaben may keep the login only for this browser session: carry the cookies over to the
+    // background Chrome (in memory only – they are never printed or sent anywhere).
+    const cookies = await win.context.cookies().catch(() => []);
     await win.context.close().catch(() => {});
     browser = await openBrowser({ profileDir: PROFILE, visible });
     page = browser.page;
+    if (cookies.length) await browser.context.addCookies(cookies).catch(() => {});
     await page.setViewportSize(viewport).catch(() => {});
+    // The real test: does willhaben show your profile in the background Chrome too?
+    await page.goto(MY_PROFILE, { waitUntil: "domcontentloaded" }).catch(() => {});
+    await pause(2_500);
+    ok = (await loggedIn(page)) && (await pause(1_500), await loggedIn(page));
+    await page.goto("about:blank").catch(() => {}); // the profile page does not stay open
   }, false);
   loggingIn = false;
   await client.mutation(api.agent.setLogin, { secret, state: ok ? "ok" : "failed" }).catch(() => {});
