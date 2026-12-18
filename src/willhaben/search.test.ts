@@ -82,3 +82,11 @@ describe("relevance", () => {
     assert.equal(isRelevant("PS5 Disc Edition", "ps5 slim"), false);
   });
 });
+
+describe("duplicates", () => {
+  it("lists a promoted ad only once, even when willhaben shows it twice", () => {
+    const attrs = { HEADING: "PS5 Slim Digital NEU", PRICE: "799", LOCATION: "Wien", SEO_URL: "d/ps5-9/" };
+    const hits = parseSearch(nextDataFromHtml(page([ad("9", attrs), ad("9", attrs), ad("10", { ...attrs, SEO_URL: "d/ps5-10/" })])));
+    assert.deepEqual(hits.map((h) => h.adId), ["9"]);
+  });
+});

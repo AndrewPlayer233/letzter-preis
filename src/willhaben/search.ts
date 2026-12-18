@@ -44,6 +44,7 @@ export function parseSearch(nextData: unknown): SearchHit[] {
     ?.props?.pageProps?.searchResult?.advertSummaryList?.advertSummary;
   if (!Array.isArray(items)) return [];
   const hits: SearchHit[] = [];
+  const seen = new Set<string>();
   for (const item of items) {
     const attr = (name: string) => item.attributes?.attribute?.find((a) => a.name === name)?.values?.[0];
     const adId = String(item.id ?? attr("ADID") ?? "");
@@ -52,6 +53,10 @@ export function parseSearch(nextData: unknown): SearchHit[] {
     if (!adId || !title || !seo) continue;
     const priceRaw = attr("PRICE");
     const price = priceRaw !== undefined && Number.isFinite(Number(priceRaw)) ? Math.round(Number(priceRaw)) : null;
+    // willhaben shows promoted ads a second time – same ad, or the same text, price and place.
+    const same = `${title.toLowerCase()}|${price}|${attr("LOCATION") ?? ""}`;
+    if (seen.has(adId) || seen.has(same)) continue;
+    seen.add(adId).add(same);
     const [lat, lng] = (attr("COORDINATES") ?? "").split(",").map((n) => Number(n));
     const image = item.advertImageList?.advertImage?.[0];
     hits.push({
