@@ -49,6 +49,12 @@ const hit = v.object({
   imageUrl: v.union(v.string(), v.null()),
   isPrivate: v.boolean(),
   publishedAt: v.union(v.string(), v.null()),
+  paylivery: v.optional(v.boolean()),
+  photoCount: v.optional(v.number()),
+  safety: v.optional(v.number()),
+  safetyLabel: v.optional(v.union(v.literal("sicher"), v.literal("okay"), v.literal("riskant"))),
+  reasons: v.optional(v.array(v.string())),
+  skip: v.optional(v.union(v.string(), v.null())),
 });
 
 export const saveListings = mutation({

@@ -5,6 +5,7 @@ import { useQuery } from "convex/react";
 import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/convex/_generated/api";
+import { euro } from "@/lib/display";
 import { spreadPoints } from "@/lib/geo";
 
 type MapLibre = typeof import("maplibre-gl");
@@ -58,7 +59,6 @@ function tint(map: MapLibreMap) {
   }
 }
 
-const euro = (n: number | null) => (n === null ? "Preis auf Anfrage" : `${n.toLocaleString("de-AT")} €`);
 
 /** Text-only popup content: listing titles from willhaben are never treated as HTML. */
 function card(title: string, price: number | null, location: string, url?: string): HTMLElement {
@@ -134,7 +134,8 @@ export function MapView() {
           type: "circle",
           source: "listings",
           paint: {
-            "circle-color": BRAND,
+            // sorted-out listings stay on the map, but grey
+            "circle-color": ["case", ["get", "skipped"], "#cbd5e1", BRAND],
             "circle-radius": ["case", ["boolean", ["feature-state", "hover"], false], 9, 6.5],
             "circle-stroke-color": "#ffffff",
             "circle-stroke-width": 2,
@@ -201,7 +202,7 @@ export function MapView() {
         {
           type: "Feature" as const,
           geometry: { type: "Point" as const, coordinates: [p.lng, p.lat] },
-          properties: { id: p.id, title: l.title, price: l.price, location: l.location, url: l.url },
+          properties: { id: p.id, title: l.title, price: l.price, location: l.location, url: l.url, skipped: Boolean(l.skip) },
         },
       ];
     });

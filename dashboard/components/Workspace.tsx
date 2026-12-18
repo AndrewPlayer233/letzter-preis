@@ -7,6 +7,7 @@ import { ChromeView } from "./ChromeView";
 import { Listings } from "./Listings";
 import { MapView } from "./MapView";
 import { Panel } from "./Panel";
+import { Ranking } from "./Ranking";
 
 /** A drag handle between two panels; the line lights up on hover and while dragging. */
 function Handle({ direction }: { direction: "row" | "column" }) {
@@ -67,7 +68,9 @@ export function Workspace() {
               </Pane>
               <Handle direction="row" />
               <Pane id="ranking" defaultSize="20" minSize="8" className="flex flex-col" style={PANE}>
-                <Panel title="Rangliste" hint="Beste Deals zuerst" className="flex-1" />
+                <Panel title="Rangliste" className="flex-1">
+                  <Ranking />
+                </Panel>
               </Pane>
             </Group>
           </Pane>

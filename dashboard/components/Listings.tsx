@@ -2,8 +2,7 @@
 
 import { useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-
-const euro = (n: number | null) => (n === null ? "Preis auf Anfrage" : `${n.toLocaleString("de-AT")} €`);
+import { euro, SAFETY_STYLE } from "@/lib/display";
 
 /** The hits of the latest search, as small cards. */
 export function Listings() {
@@ -26,7 +25,8 @@ export function Listings() {
           href={l.url}
           target="_blank"
           rel="noreferrer"
-          className="flex gap-3 rounded-xl border border-line p-2.5 transition-colors hover:border-brand"
+          className={`flex gap-3 rounded-xl border border-line p-2.5 transition-colors hover:border-brand ${l.skip ? "opacity-55" : ""}`}
+          title={l.skip ? `Aussortiert: ${l.skip}` : (l.reasons ?? []).join(" · ")}
         >
           {l.imageUrl ? (
             // eslint-disable-next-line @next/next/no-img-element -- willhaben thumbnail
@@ -36,7 +36,18 @@ export function Listings() {
           )}
           <div className="min-w-0">
             <p className="line-clamp-2 text-sm font-semibold leading-snug">{l.title}</p>
-            <p className="mt-0.5 text-sm font-bold text-brand">{euro(l.price)}</p>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+              <span className="text-sm font-bold text-brand">{euro(l.price)}</span>
+              {l.skip ? (
+                <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[10px] font-bold text-muted">{l.skip}</span>
+              ) : (
+                l.safetyLabel && (
+                  <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ring-1 ${SAFETY_STYLE[l.safetyLabel]}`}>
+                    {l.safetyLabel}
+                  </span>
+                )
+              )}
+            </div>
             <p className="truncate text-xs text-muted">{l.location}</p>
           </div>
         </a>

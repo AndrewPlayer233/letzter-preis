@@ -29,6 +29,8 @@ describe("willhaben search", () => {
         COORDINATES: "48.17,16.37",
         SEO_URL: "kaufen-und-verkaufen/d/ps5-disc-101/",
         ISPRIVATE: "1",
+        p2penabled: "true",
+        fnmmocount: "4",
         ORGNAME: "Some Shop",
         PUBLISHED_String: "2026-12-18T10:00:00Z",
       }, "https://cache.willhaben.at/mmo/1/101_thumb.jpg"),
@@ -45,6 +47,8 @@ describe("willhaben search", () => {
       url: "https://www.willhaben.at/iad/kaufen-und-verkaufen/d/ps5-disc-101/",
       imageUrl: "https://cache.willhaben.at/mmo/1/101_thumb.jpg",
       isPrivate: true,
+      paylivery: true,
+      photoCount: 4,
       publishedAt: "2026-12-18T10:00:00Z",
     });
     assert.equal(JSON.stringify(hit).includes("Some Shop"), false);
@@ -56,6 +60,8 @@ describe("willhaben search", () => {
     assert.equal(hit.lat, null);
     assert.equal(hit.imageUrl, null);
     assert.equal(hit.location, "Tirol");
+    assert.equal(hit.paylivery, false);
+    assert.equal(hit.photoCount, 0);
   });
 
   it("skips broken entries and fails loudly without data", () => {

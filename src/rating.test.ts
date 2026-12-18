@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { isAccessoryOnly, rateHits, type RatableHit } from "./rating.ts";
+
+const hit = (over: Partial<RatableHit> = {}): RatableHit => ({
+  adId: over.adId ?? "1",
+  title: "Sony PlayStation 5 Disc Edition",
+  price: 450,
+  isPrivate: true,
+  paylivery: false,
+  photoCount: 1,
+  ...over,
+});
+const rateOne = (h: RatableHit, query = "ps5", others: RatableHit[] = []) => rateHits([h, ...others], query)[0];
+
+describe("safety rating from the search data", () => {
+  it("rewards buyer protection, a dealer and photos – with reasons", () => {
+    const r = rateOne(hit({ paylivery: true, photoCount: 4 }));
+    assert.equal(r.safety, 90);
+    assert.equal(r.label, "sicher");
+    assert.deepEqual(r.reasons, ["Käuferschutz über PayLivery", "4 Fotos"]);
+    const dealer = rateOne(hit({ isPrivate: false, photoCount: 3 }));
+    assert.equal(dealer.safety, 80);
+    assert.ok(dealer.reasons.includes("Händler (Gewährleistung)"));
+  });
+
+  it("a plain private listing is okay, without photos it is risky", () => {
+    assert.equal(rateOne(hit()).label, "okay");
+    const none = rateOne(hit({ photoCount: 0 }));
+    assert.equal(none.label, "riskant");
+    assert.ok(none.reasons.includes("Keine Fotos"));
+  });
+
+  it("marks a price far below the market as suspicious (needs 5 comparable listings)", () => {
+    const market = [500, 520, 480, 510, 490].map((price, i) => hit({ adId: `m${i}`, price }));
+    const cheap = rateOne(hit({ adId: "cheap", price: 250 }), "ps5", market);
+    assert.equal(cheap.label, "riskant");
+    assert.ok(cheap.reasons.includes("Verdächtig günstig (unter 60 % vom Marktpreis)"));
+    assert.equal(rateOne(hit({ price: 250 })).label, "okay", "no market, no price warning");
+  });
+
+  it("sorts out what is not the product, using Grok Build's listing rules", () => {
+    assert.equal(rateOne(hit({ title: "PS5 Disc defekt, schaltet nicht ein" })).skip, "Laut Titel defekt");
+    assert.equal(rateOne(hit({ title: "PS5 Pro neuwertig" })).skip, "PS5 Pro statt PS5");
+    assert.equal(rateOne(hit({ title: "PS5 reserviert" })).skip, "Reserviert");
+    assert.equal(rateOne(hit({ title: "PS5 mit Onlinesperre" })).skip, "Onlinesperre");
+    assert.equal(rateOne(hit({ title: "PS5 Pro neuwertig" }), "ps5 pro").skip, null);
+  });
+
+  it("knows accessories from consoles", () => {
+    for (const t of ["Sony Playstation 5 PS 5 DualSense Wireless Controller", "Spiele ps5", "Ps4 + Ps5 spiele", "Ps5 Portal Remote Player"]) {
+      assert.equal(isAccessoryOnly(t), true, t);
+    }
+    for (const t of ["PS5 Slim 1TB mit Laufwerk, 2 Controllern & 4 Spielen", "Ps5 Konsolen/GAMETIME", "Playstation 5 inkl. Ladestation", "Sony PlayStation 5 Digital Edition"]) {
+      assert.equal(isAccessoryOnly(t), false, t);
+    }
+    assert.equal(rateOne(hit({ title: "Ps5 Controller AKTION" })).skip, "Zubehör, keine Konsole");
+    assert.equal(rateOne(hit({ title: "Ps5 Controller AKTION" }), "ps5 controller").skip, null);
+  });
+
+  it("keeps the score between 0 and 100", () => {
+    const worst = rateOne(hit({ photoCount: 0, price: 100 }), "ps5", [500, 520, 480, 510, 490].map((price, i) => hit({ adId: `m${i}`, price })));
+    assert.ok(worst.safety >= 0 && worst.safety <= 100);
+  });
+});

@@ -12,6 +12,9 @@ export type SearchHit = {
   url: string;
   imageUrl: string | null;
   isPrivate: boolean;
+  /** willhaben's PayLivery: paid through willhaben, with buyer protection. */
+  paylivery: boolean;
+  photoCount: number;
   publishedAt: string | null;
 };
 
@@ -62,6 +65,8 @@ export function parseSearch(nextData: unknown): SearchHit[] {
       url: `${BASE}/iad/${seo.replace(/^\/+/, "")}`,
       imageUrl: image?.thumbnailImageUrl ?? image?.mainImageUrl ?? null,
       isPrivate: attr("ISPRIVATE") === "1",
+      paylivery: attr("p2penabled") === "true",
+      photoCount: Number(attr("fnmmocount") ?? (image ? 1 : 0)) || 0,
       publishedAt: attr("PUBLISHED_String") ?? null,
     });
   }

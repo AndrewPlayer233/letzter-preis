@@ -6,6 +6,7 @@ import { ConvexClient } from "convex/browser";
 import { anyApi } from "convex/server";
 import { captureFrame, openBrowser, scrollSlowly, streamFrames } from "../browser/chrome.ts";
 import { DEFAULT_VIEWPORT, sameSize, viewportFor, type Size } from "../browser/viewport.ts";
+import { rateHits } from "../rating.ts";
 import { isRelevant, nextDataFromHtml, parseSearch, searchUrl, type SearchHit } from "../willhaben/search.ts";
 
 try {
@@ -57,14 +58,21 @@ async function run(task: Task) {
   try {
     await update(task._id, { status: "running", phase: "sucht auf willhaben" });
     const hits = (await search(task)).filter((h) => isRelevant(h.title, task.query));
-    await client.mutation(api.agent.saveListings, { secret, taskId: task._id, hits });
-    caption = `${hits.length} Inserate gefunden`;
+    // Safety and sorting-out from the search data (rules by Grok Build, points in code).
+    const ratings = new Map(rateHits(hits, task.query).map((r) => [r.adId, r]));
+    const rated = hits.map((h) => {
+      const r = ratings.get(h.adId);
+      return { ...h, safety: r?.safety ?? 0, safetyLabel: r?.label ?? "riskant", reasons: r?.reasons ?? [], skip: r?.skip ?? null };
+    });
+    await client.mutation(api.agent.saveListings, { secret, taskId: task._id, hits: rated });
+    const candidates = rated.filter((h) => !h.skip).length;
+    caption = `${hits.length} Inserate gefunden · ${candidates} kommen in Frage`;
     await update(task._id, { phase: "sieht sich die Treffer an" });
     await scrollSlowly(page, 10);
     await update(task._id, { status: "done", phase: "" });
     await say(
       hits.length
-        ? `Ich habe ${hits.length} Inserate zu „${task.product}“ auf willhaben gefunden. Als Nächstes lese ich sie mir genau durch.`
+        ? `Ich habe ${hits.length} Inserate zu „${task.product}“ auf willhaben gefunden – ${candidates} kommen in Frage, ${hits.length - candidates} habe ich aussortiert (Zubehör, defekt, reserviert …). Die Rangliste zeigt sie nach Preis oder Sicherheit.`
         : `Zu „${task.product}“ habe ich auf willhaben gerade nichts gefunden. Magst du es anders formulieren?`,
     );
     console.log(`  ${hits.length} Treffer in ${Math.round((Date.now() - started) / 1000)} s · ${browser.blocked()} Anfragen blockiert`);
