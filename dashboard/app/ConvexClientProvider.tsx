@@ -1,12 +1,12 @@
 "use client";
 
 import { ConvexProvider, ConvexReactClient } from "convex/react";
-import { useMemo } from "react";
 
 const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+// One client for the whole app, created once when the module loads.
+const client = url ? new ConvexReactClient(url) : null;
 
 export function ConvexClientProvider({ children }: { children: React.ReactNode }) {
-  const client = useMemo(() => (url ? new ConvexReactClient(url) : null), []);
   if (!client) {
     return (
       <main className="grid min-h-screen place-items-center p-8 text-center text-slate-600">

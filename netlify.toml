@@ -2,3 +2,7 @@
   base = "dashboard"
   command = "npm run build"
   publish = ".next"
+
+[build.environment]
+  # Public address of the Convex backend (not a secret).
+  NEXT_PUBLIC_CONVEX_URL = "https://exciting-civet-298.convex.cloud"
